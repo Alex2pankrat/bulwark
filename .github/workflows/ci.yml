@@ -454,6 +454,8 @@ jobs:
           if [ -n "${PR_NUMBER:-}" ]; then
             gh pr comment "$PR_NUMBER" --body-file build/windows/diagnostics.md || true
           fi
+
+  installer-macos:
     timeout-minutes: 20
     name: Installer (macOS .dmg)
     needs: [export]
