@@ -461,8 +461,15 @@ jobs:
             echo "### workspace listing"
             ls -la
           } > build/windows/diagnostics.md 2>/dev/null
-          gh api -X POST "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" \
-            -F "body=@build/windows/diagnostics.md" || true
+          # Post as a commit comment via the API (curl + token is more reliable than
+          # gh api on the runner). The job-log blob host is unreachable from here, so
+          # this comment is the authoritative failure report.
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -F "body=@build/windows/diagnostics.md" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" \
+            || echo "::warning::failed to post Windows diagnostic comment"
           if [ -n "${PR_NUMBER:-}" ]; then
             gh pr comment "$PR_NUMBER" --body-file build/windows/diagnostics.md || true
           fi
@@ -602,8 +609,15 @@ jobs:
             echo "### workspace listing"
             ls -la
           } > build/macos/diagnostics.md 2>/dev/null
-          gh api -X POST "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" \
-            -F "body=@build/macos/diagnostics.md" || true
+          # Post as a commit comment via the API (curl + token is more reliable than
+          # gh api on the runner). The job-log blob host is unreachable from here, so
+          # this comment is the authoritative failure report.
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -F "body=@build/macos/diagnostics.md" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" \
+            || echo "::warning::failed to post macOS diagnostic comment"
           if [ -n "${PR_NUMBER:-}" ]; then
             gh pr comment "$PR_NUMBER" --body-file build/macos/diagnostics.md || true
           fi
