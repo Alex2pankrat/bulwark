@@ -379,21 +379,23 @@ jobs:
       - name: Build .msi
         shell: bash
         env:
-          VERSION: ${{ github.event.ref_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          # Fall back to the project version when the ref is not a tag (e.g. a PR branch).
-          if not echo "$VERSION" | grep -q '^v[0-9]'; then
-            VERSION="v$(sed -n 's/.*config\/version="\([^"]*\)".*/\1/p' project.godot | head -1)"
-          fi
+          # The MSI Product Version always comes from the project version (project.godot
+          # config/version) — the single source of truth — so it is correct whether the run
+          # is on a tag (v1.1.6) or on main. Extract robustly with grep+cut (not a fragile
+          # sed regex) and prefix with "v" for the artifact filename.
+          ver_raw="$(grep -m1 '^config/version=' project.godot | cut -d'"' -f2)"
+          test -n "$ver_raw"
+          VERSION="v${ver_raw}"
           # MSI Product Version must be four-part (e.g. 1.1.6.0); pad a shorter version so
           # candle/light accept the Product Version="$(var.VERSION)" in the .wxs.
-          ver="${VERSION#v}"
-          case "$ver" in
-            *.*.*.*) ;;
-            *) ver="$ver.0" ;;
+          case "$ver_raw" in
+            *.*.*.*) ver="$ver_raw" ;;
+            *) ver="${ver_raw}.0" ;;
           esac
+          echo "VERSION=$VERSION ver=$ver"
           # WIX_BIN points at the candle/light binaries installed in the prior step. Call the
           # .exe explicitly (Git Bash resolves it, but this is unambiguous). Use a relative
           # BuildDir with forward slashes so the $(var.BuildDir)/bulwark.exe path in the .wxs
