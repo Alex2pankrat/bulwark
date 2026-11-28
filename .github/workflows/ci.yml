@@ -311,7 +311,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p /c/godot
+          mkdir -p /c/godot build/windows
+          {
           unzip -q godot-dl/godot-win64.zip -d /c/godot
           # The archive extracts to Godot_v<ver>-stable_win64.exe; locate it rather than
           # hard-coding the exact suffix so the step survives asset-name changes.
@@ -319,11 +320,13 @@ jobs:
           test -n "$win_exe"
           mv "$win_exe" /c/godot/godot.exe
           /c/godot/godot.exe --version
+          } 2>&1 | tee -a build/windows/setup.log
 
       - name: Install export templates
         shell: bash
         run: |
           set -euo pipefail
+          {
           # --export-release needs the export templates installed headless; without them
           # Godot aborts the export. Godot on Windows looks under %APPDATA%\Godot\export_templates
           # (not the XDG ~/.local/share path used on Linux). The templates.tpz is shared via the
@@ -332,10 +335,14 @@ jobs:
           mkdir -p "$tpl_dir"
           unzip -q godot-dl/templates.tpz -d /tmp/templates
           mv /tmp/templates/templates "$tpl_dir/${GODOT_VERSION}.stable"
+          ls -la "$tpl_dir/${GODOT_VERSION}.stable"
+          } 2>&1 | tee -a build/windows/setup.log
 
       - name: Import project
         shell: bash
-        run: '/c/godot/godot.exe --headless --path . --import || true'
+        run: |
+          mkdir -p build/windows
+          { echo "== Import project =="; /c/godot/godot.exe --headless --path . --import; echo "import exit=$?"; } 2>&1 | tee -a build/windows/setup.log
 
       - name: Export Windows build
         shell: bash
@@ -432,6 +439,8 @@ jobs:
           # failed: report which expected outputs exist and dump any captured logs. Post it as
           # a commit comment (reachable via the API; the job-log blob host is unreachable here)
           # and, when running from a PR, as a PR comment too.
+          set +e
+          mkdir -p build/windows build/msi build/dmg
           msi=$(ls build/msi/bulwark-*-windows-x86_64.msi 2>/dev/null | head -1 || true)
           if [ -n "$msi" ]; then exit 0; fi
           {
@@ -443,12 +452,14 @@ jobs:
             echo "- build/msi/bulwark-*.msi: $([ -n "$msi" ] && echo PRESENT || echo MISSING)"
             echo
             echo "### Captured logs"
-            for f in build/windows/export.log build/msi/build.log; do
+            for f in build/windows/setup.log build/windows/export.log build/msi/build.log; do
               if [ -f "$f" ]; then echo "---- $f ----"; cat "$f"; echo; fi
             done
             echo "### build/ tree"
             find build -maxdepth 3 -type f 2>/dev/null | head -40
-          } > build/windows/diagnostics.md
+            echo "### workspace listing"
+            ls -la
+          } > build/windows/diagnostics.md 2>/dev/null
           gh api -X POST "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" \
             -F "body=@build/windows/diagnostics.md" || true
           if [ -n "${PR_NUMBER:-}" ]; then
@@ -474,7 +485,8 @@ jobs:
       - name: Unpack Godot
         run: |
           set -euo pipefail
-          mkdir -p /tmp/godot
+          mkdir -p /tmp/godot build/macos
+          {
           unzip -o -q godot-dl/godot-macos.zip -d /tmp/godot
           # The archive extracts a .app bundle whose exact name varies (macos.app,
           # macos.universal.app); locate it by suffix so the step survives asset-name changes.
@@ -494,10 +506,12 @@ jobs:
           xattr -rd com.apple.quarantine "$app_bundle" 2>/dev/null || true
           echo "GODOT_BIN=$godot_bin" >> "$GITHUB_ENV"
           "$godot_bin" --version
+          } 2>&1 | tee -a build/macos/setup.log
 
       - name: Install export templates
         run: |
           set -euo pipefail
+          {
           # --export-release needs the export templates installed headless; without them
           # Godot aborts the export. Godot on macOS looks under
           # ~/Library/Application Support/Godot/export_templates. The templates.tpz is shared
@@ -506,9 +520,13 @@ jobs:
           mkdir -p "$tpl_dir"
           unzip -q godot-dl/templates.tpz -d /tmp/templates
           mv /tmp/templates/templates "$tpl_dir/${GODOT_VERSION}.stable"
+          ls -la "$tpl_dir/${GODOT_VERSION}.stable"
+          } 2>&1 | tee -a build/macos/setup.log
 
       - name: Import project
-        run: '"$GODOT_BIN" --headless --path . --import || true'
+        run: |
+          mkdir -p build/macos
+          { echo "== Import project =="; "$GODOT_BIN" --headless --path . --import; echo "import exit=$?"; } 2>&1 | tee -a build/macos/setup.log
 
       - name: Export macOS app
         env:
@@ -561,6 +579,8 @@ jobs:
           # failed: report which expected outputs exist and dump any captured logs. Post it as
           # a commit comment (reachable via the API; the job-log blob host is unreachable here)
           # and, when running from a PR, as a PR comment too.
+          set +e
+          mkdir -p build/macos build/msi build/dmg
           dmg=$(ls build/dmg/bulwark-*-macos.dmg 2>/dev/null | head -1 || true)
           if [ -n "$dmg" ]; then exit 0; fi
           {
@@ -572,12 +592,14 @@ jobs:
             echo "- build/dmg/bulwark-*.dmg: $([ -n "$dmg" ] && echo PRESENT || echo MISSING)"
             echo
             echo "### Captured logs"
-            for f in build/macos/export.log; do
+            for f in build/macos/setup.log build/macos/export.log; do
               if [ -f "$f" ]; then echo "---- $f ----"; cat "$f"; echo; fi
             done
             echo "### build/ tree"
             find build -maxdepth 4 -type f 2>/dev/null | head -40
-          } > build/macos/diagnostics.md
+            echo "### workspace listing"
+            ls -la
+          } > build/macos/diagnostics.md 2>/dev/null
           gh api -X POST "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" \
             -F "body=@build/macos/diagnostics.md" || true
           if [ -n "${PR_NUMBER:-}" ]; then
