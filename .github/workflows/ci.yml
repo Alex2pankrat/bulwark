@@ -341,7 +341,18 @@ jobs:
         shell: bash
         run: |
           mkdir -p build/windows
-          /c/godot/godot.exe --headless --path . --export-release "Windows" build/windows/bulwark.exe
+          set +e
+          /c/godot/godot.exe --headless --path . --export-release "Windows" build/windows/bulwark.exe > build/windows/export.log 2>&1
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::Windows export failed (exit $rc) — log tail:"
+            tail -n 60 build/windows/export.log | sed 's/^/::error::/'
+            echo "----- full Windows export log -----"
+            cat build/windows/export.log
+            exit 1
+          fi
+          echo "Windows export OK"
 
       - name: Install WiX Toolset
         shell: bash
@@ -415,7 +426,34 @@ jobs:
           path: build/msi/bulwark-*-windows-x86_64.msi
           if-no-files-found: error
 
-  installer-macos:
+      - name: Report Windows installer failure
+        if: always()
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # Runs even when an earlier step failed. If the final artifact is missing the job
+          # failed: report which expected outputs exist and dump any captured logs, as a PR
+          # comment (the job-log blob host is unreachable from this environment).
+          if [ ! -n "${PR_NUMBER:-}" ]; then exit 0; fi
+          msi=$(ls build/msi/bulwark-*-windows-x86_64.msi 2>/dev/null | head -1 || true)
+          if [ -n "$msi" ]; then exit 0; fi
+          {
+            echo "## Windows installer job failed (run \$GITHUB_RUN_ID)"
+            echo
+            echo "### Expected outputs"
+            echo "- build/windows/bulwark.exe: $([ -f build/windows/bulwark.exe ] && echo PRESENT || echo MISSING)"
+            echo "- build/msi/bulwark.wixobj: $([ -f build/msi/bulwark.wixobj ] && echo PRESENT || echo MISSING)"
+            echo "- build/msi/bulwark-*.msi: $([ -n "$msi" ] && echo PRESENT || echo MISSING)"
+            echo
+            echo "### Captured logs"
+            for f in build/windows/export.log build/msi/build.log; do
+              if [ -f "$f" ]; then echo "---- $f ----"; cat "$f"; echo; fi
+            done
+            echo "### build/ tree"
+            find build -maxdepth 3 -type f 2>/dev/null | head -40
+          } > build/windows/diagnostics.md
+          gh pr comment "$PR_NUMBER" --body-file build/windows/diagnostics.md || true
     timeout-minutes: 20
     name: Installer (macOS .dmg)
     needs: [export]
@@ -514,6 +552,35 @@ jobs:
           name: bulwark-macos-dmg
           path: build/dmg/bulwark-*-macos.dmg
           if-no-files-found: error
+
+      - name: Report macOS installer failure
+        if: always()
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # Runs even when an earlier step failed. If the final artifact is missing the job
+          # failed: report which expected outputs exist and dump any captured logs, as a PR
+          # comment (the job-log blob host is unreachable from this environment).
+          if [ ! -n "${PR_NUMBER:-}" ]; then exit 0; fi
+          dmg=$(ls build/dmg/bulwark-*-macos.dmg 2>/dev/null | head -1 || true)
+          if [ -n "$dmg" ]; then exit 0; fi
+          {
+            echo "## macOS installer job failed (run \$GITHUB_RUN_ID)"
+            echo
+            echo "### Expected outputs"
+            echo "- GODOT_BIN: $([ -n "${GODOT_BIN:-}" ] && [ -x "${GODOT_BIN:-}" ] && echo PRESENT || echo MISSING)"
+            echo "- build/macos/bulwark.app: $([ -d build/macos/bulwark.app ] && echo PRESENT || echo MISSING)"
+            echo "- build/dmg/bulwark-*.dmg: $([ -n "$dmg" ] && echo PRESENT || echo MISSING)"
+            echo
+            echo "### Captured logs"
+            for f in build/macos/export.log; do
+              if [ -f "$f" ]; then echo "---- $f ----"; cat "$f"; echo; fi
+            done
+            echo "### build/ tree"
+            find build -maxdepth 4 -type f 2>/dev/null | head -40
+          } > build/macos/diagnostics.md
+          gh pr comment "$PR_NUMBER" --body-file build/macos/diagnostics.md || true
 
   release:
     name: Attach builds to release
