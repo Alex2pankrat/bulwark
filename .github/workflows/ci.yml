@@ -296,6 +296,8 @@ jobs:
     name: Installer (Windows .msi)
     needs: [export]
     runs-on: windows-latest
+    permissions:
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
 
@@ -359,6 +361,7 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ github.event.ref_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           # Fall back to the project version when the ref is not a tag (e.g. a PR branch).
@@ -366,7 +369,7 @@ jobs:
             VERSION="v$(sed -n 's/.*config\/version="\([^"]*\)".*/\1/p' project.godot | head -1)"
           fi
           # MSI Product Version must be four-part (e.g. 1.1.6.0); pad a shorter version so
-          # candle/light accept the Product Version="!(var.VERSION)" in the .wxs.
+          # candle/light accept the Product Version="$(var.VERSION)" in the .wxs.
           ver="${VERSION#v}"
           case "$ver" in
             *.*.*.*) ;;
@@ -378,14 +381,32 @@ jobs:
           # resolves against the workspace without absolute-path separator issues.
           export PATH="$WIX_BIN:$PATH"
           mkdir -p build/msi
+          msi_log="build/msi/build.log"
+          # Capture candle + light output. On failure, post the log tail as a PR comment
+          # (readable via the API) — the job-log blob host is unreachable from this env.
+          build_failed=0
           "$WIX_BIN/candle.exe" -dVERSION="$ver" -dBuildDir="build/windows" \
-            -out build/msi/bulwark.wixobj tools/installer/bulwark.wxs
-          # -sval skips ICE validation: GitHub-hosted Windows runners run as a service
-          # account where the Windows Installer ICE checks (ICE01) fail with LGHT0217.
-          # The .wxs has no custom actions, so skipping validation is safe and is the
-          # standard workaround for building MSIs in Actions.
-          "$WIX_BIN/light.exe" -sval -out "build/msi/bulwark-${VERSION}-windows-x86_64.msi" \
-            build/msi/bulwark.wixobj
+            -out build/msi/bulwark.wixobj tools/installer/bulwark.wxs > "$msi_log" 2>&1 || build_failed=1
+          if [ "$build_failed" -eq 0 ]; then
+            # -sval skips ICE validation: GitHub-hosted Windows runners run as a service
+            # account where the Windows Installer ICE checks (ICE01) fail with LGHT0217.
+            # The .wxs has no custom actions, so skipping validation is safe and is the
+            # standard workaround for building MSIs in Actions.
+            "$WIX_BIN/light.exe" -sval -out "build/msi/bulwark-${VERSION}-windows-x86_64.msi" \
+              build/msi/bulwark.wixobj >> "$msi_log" 2>&1 || build_failed=1
+          fi
+          if [ "$build_failed" -ne 0 ]; then
+            echo "::error::Windows .msi build failed — log tail:"
+            tail -n 60 "$msi_log" | sed 's/^/::error::/'
+            if [ -n "${PR_NUMBER:-}" ]; then
+              { echo "## Windows .msi build failure log (run $GITHUB_RUN_ID)"; echo; tail -n 100 "$msi_log"; } > build/msi/build_failure.md
+              gh pr comment "$PR_NUMBER" --body-file build/msi/build_failure.md || true
+            fi
+            echo "----- full .msi build log -----"
+            cat "$msi_log"
+            exit 1
+          fi
+          echo "Windows .msi build OK"
 
       - name: Upload .msi
         uses: actions/upload-artifact@v4
@@ -399,6 +420,8 @@ jobs:
     name: Installer (macOS .dmg)
     needs: [export]
     runs-on: macos-latest
+    permissions:
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
 
@@ -448,16 +471,23 @@ jobs:
         run: '"$GODOT_BIN" --headless --path . --import || true'
 
       - name: Export macOS app
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           mkdir -p build/macos
           export_log="build/macos/export.log"
           # Capture the full Godot export output. On failure, surface the tail as a
-          # GitHub error annotation (readable via the API) plus the raw log, so the
-          # exact failure is visible even though the job log blob host is unreachable.
+          # GitHub error annotation and, when running from a PR, post the log tail as
+          # a PR comment (readable via the API) — the job-log blob host is unreachable
+          # from this environment, so the PR comment is the reliable error channel.
           if ! "$GODOT_BIN" --headless --path "$PWD" --export-release "macOS" build/macos/bulwark.app > "$export_log" 2>&1; then
             echo "::error::macOS export failed — log tail:"
             tail -n 60 "$export_log" | sed 's/^/::error::/'
+            if [ -n "${PR_NUMBER:-}" ]; then
+              { echo "## macOS export failure log (run $GITHUB_RUN_ID)"; echo; tail -n 100 "$export_log"; } > build/macos/export_failure.md
+              gh pr comment "$PR_NUMBER" --body-file build/macos/export_failure.md || true
+            fi
             echo "----- full macOS export log -----"
             cat "$export_log"
             exit 1
