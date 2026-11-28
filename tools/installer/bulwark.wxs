@@ -17,6 +17,7 @@
 			<Directory Id="ProgramFilesFolder">
 				<Directory Id="INSTALLFOLDER" Name="Bulwark" />
 			</Directory>
+			<Directory Id="ProgramMenuFolder" Name="ProgramMenu" />
 		</Directory>
 
 		<Feature Id="MainFeature" Title="Bulwark" Level="1">
