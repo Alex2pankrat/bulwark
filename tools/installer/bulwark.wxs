@@ -9,7 +9,7 @@
 		Manufacturer="Bulwark" UpgradeCode="6F2A1C4E-5B3D-4A7F-9E8C-1D2B3A4C5E6F">
 		<Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
 			Description="Bulwark - a minimalist tower defense" />
-		<MajorUpgrade LowestRequired="1"
+		<MajorUpgrade
 			DowngradeErrorMessage="A newer version of Bulwark is already installed." />
 		<MediaTemplate EmbedCab="yes" />
 
@@ -25,7 +25,9 @@
 		</Feature>
 
 		<ComponentGroup Id="BulwarkFiles" Directory="INSTALLFOLDER">
-			<File Id="BulwarkExe" Source="$(var.BuildDir)/bulwark.exe" KeyPath="yes" />
+			<Component Id="BulwarkExeComponent" Guid="7C1E2F3A-4B5D-4C6E-8F90-A1B2C3D4E5F6">
+				<File Id="BulwarkExe" Source="$(var.BuildDir)/bulwark.exe" KeyPath="yes" />
+			</Component>
 		</ComponentGroup>
 
 		<DirectoryRef Id="ProgramMenuFolder">
