@@ -409,10 +409,6 @@ jobs:
           if [ "$build_failed" -ne 0 ]; then
             echo "::error::Windows .msi build failed — log tail:"
             tail -n 60 "$msi_log" | sed 's/^/::error::/'
-            if [ -n "${PR_NUMBER:-}" ]; then
-              { echo "## Windows .msi build failure log (run $GITHUB_RUN_ID)"; echo; tail -n 100 "$msi_log"; } > build/msi/build_failure.md
-              gh pr comment "$PR_NUMBER" --body-file build/msi/build_failure.md || true
-            fi
             echo "----- full .msi build log -----"
             cat "$msi_log"
             exit 1
@@ -433,13 +429,13 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           # Runs even when an earlier step failed. If the final artifact is missing the job
-          # failed: report which expected outputs exist and dump any captured logs, as a PR
-          # comment (the job-log blob host is unreachable from this environment).
-          if [ ! -n "${PR_NUMBER:-}" ]; then exit 0; fi
+          # failed: report which expected outputs exist and dump any captured logs. Post it as
+          # a commit comment (reachable via the API; the job-log blob host is unreachable here)
+          # and, when running from a PR, as a PR comment too.
           msi=$(ls build/msi/bulwark-*-windows-x86_64.msi 2>/dev/null | head -1 || true)
           if [ -n "$msi" ]; then exit 0; fi
           {
-            echo "## Windows installer job failed (run \$GITHUB_RUN_ID)"
+            echo "## Windows installer job FAILED (run \$GITHUB_RUN_ID, sha \$GITHUB_SHA)"
             echo
             echo "### Expected outputs"
             echo "- build/windows/bulwark.exe: $([ -f build/windows/bulwark.exe ] && echo PRESENT || echo MISSING)"
@@ -453,7 +449,11 @@ jobs:
             echo "### build/ tree"
             find build -maxdepth 3 -type f 2>/dev/null | head -40
           } > build/windows/diagnostics.md
-          gh pr comment "$PR_NUMBER" --body-file build/windows/diagnostics.md || true
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" \
+            -F "body=@build/windows/diagnostics.md" || true
+          if [ -n "${PR_NUMBER:-}" ]; then
+            gh pr comment "$PR_NUMBER" --body-file build/windows/diagnostics.md || true
+          fi
     timeout-minutes: 20
     name: Installer (macOS .dmg)
     needs: [export]
@@ -522,10 +522,6 @@ jobs:
           if ! "$GODOT_BIN" --headless --path "$PWD" --export-release "macOS" build/macos/bulwark.app > "$export_log" 2>&1; then
             echo "::error::macOS export failed — log tail:"
             tail -n 60 "$export_log" | sed 's/^/::error::/'
-            if [ -n "${PR_NUMBER:-}" ]; then
-              { echo "## macOS export failure log (run $GITHUB_RUN_ID)"; echo; tail -n 100 "$export_log"; } > build/macos/export_failure.md
-              gh pr comment "$PR_NUMBER" --body-file build/macos/export_failure.md || true
-            fi
             echo "----- full macOS export log -----"
             cat "$export_log"
             exit 1
@@ -560,13 +556,13 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           # Runs even when an earlier step failed. If the final artifact is missing the job
-          # failed: report which expected outputs exist and dump any captured logs, as a PR
-          # comment (the job-log blob host is unreachable from this environment).
-          if [ ! -n "${PR_NUMBER:-}" ]; then exit 0; fi
+          # failed: report which expected outputs exist and dump any captured logs. Post it as
+          # a commit comment (reachable via the API; the job-log blob host is unreachable here)
+          # and, when running from a PR, as a PR comment too.
           dmg=$(ls build/dmg/bulwark-*-macos.dmg 2>/dev/null | head -1 || true)
           if [ -n "$dmg" ]; then exit 0; fi
           {
-            echo "## macOS installer job failed (run \$GITHUB_RUN_ID)"
+            echo "## macOS installer job FAILED (run \$GITHUB_RUN_ID, sha \$GITHUB_SHA)"
             echo
             echo "### Expected outputs"
             echo "- GODOT_BIN: $([ -n "${GODOT_BIN:-}" ] && [ -x "${GODOT_BIN:-}" ] && echo PRESENT || echo MISSING)"
@@ -580,7 +576,11 @@ jobs:
             echo "### build/ tree"
             find build -maxdepth 4 -type f 2>/dev/null | head -40
           } > build/macos/diagnostics.md
-          gh pr comment "$PR_NUMBER" --body-file build/macos/diagnostics.md || true
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" \
+            -F "body=@build/macos/diagnostics.md" || true
+          if [ -n "${PR_NUMBER:-}" ]; then
+            gh pr comment "$PR_NUMBER" --body-file build/macos/diagnostics.md || true
+          fi
 
   release:
     name: Attach builds to release
