@@ -119,17 +119,27 @@ jobs:
           # probe.gd drives the real player flow (menu -> Play through the input pipeline,
           # settings, dock switch at phone size) on a real display and writes a report plus
           # screenshots. The probe must never fail the job by itself — its report is the
-          # product, so the exit code is recorded, not asserted.
+          # product, so the exit code is recorded, not asserted. The OS-level watchdog kills
+          # a hung engine (a main-loop freeze never ticks SceneTreeTimers, so the in-process
+          # watchdog cannot fire) while leaving its report and stderr on disk.
+          ( sleep 150; touch /tmp/probe/.fired; pkill -f "probe.tscn" || true ) &
+          watchdog_pid=$!
           xvfb-run -a "$GODOT_BIN" --path . res://tools/probe.tscn -- --out=/tmp/probe \
-            > /tmp/probe/stdout.txt 2>&1 || echo "probe exit=$?" >> /tmp/probe/stdout.txt
+            >> /tmp/probe/stdout.txt 2>&1 || echo "probe exit=$?" >> /tmp/probe/stdout.txt
+          if [ -f /tmp/probe/.fired ]; then
+            echo "[os-watchdog fired: the main loop hung and was killed]" >> /tmp/probe/stdout.txt
+          fi
+          kill "$watchdog_pid" 2>/dev/null || true
+          echo "[probe step done]" >> /tmp/probe/stdout.txt
           tail -5 /tmp/probe/stdout.txt
 
       - name: Commit probe artifacts to the branch
-        if: startsWith(github.ref, 'refs/heads/')
+        if: always()
         run: |
           # The probe report and screenshots are committed back to the branch (never to
           # main/tags) so the results are readable from a plain checkout — CI logs and
-          # artifacts are not always reachable from review tooling.
+          # artifacts are not always reachable from review tooling. On pull_request events
+          # GITHUB_REF_NAME is "<n>/merge", so the source branch comes from GITHUB_HEAD_REF.
           mkdir -p docs/probe
           cp -f /tmp/probe/report.txt docs/probe/report.txt 2>/dev/null || true
           cp -f /tmp/probe/stdout.txt docs/probe/stdout.txt 2>/dev/null || true
@@ -142,7 +152,8 @@ jobs:
               echo "no probe changes"
             else
               git commit -m "chore(probe): UI probe artifacts [skip ci]"
-              git push origin "HEAD:${GITHUB_REF_NAME}"
+              branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+              git push origin "HEAD:refs/heads/$branch"
             fi
           fi
 

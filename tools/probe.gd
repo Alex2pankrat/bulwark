@@ -116,9 +116,12 @@ class Driver:
 		var release := press.duplicate()
 		release.pressed = false
 		Input.parse_input_event(release)
+		_log("click dispatched")
 
 		await _frames(5)
+		_log("5 frames after click")
 		await get_tree().create_timer(2.0).timeout
+		_log("2 s after click")
 		var current := get_tree().current_scene
 		if current == null or not is_instance_valid(current):
 			_log("FAIL: current scene freed after play press")
@@ -149,6 +152,18 @@ class Driver:
 		else:
 			_log("FAIL: HUD not found among the game children")
 		await _shot("03_game_desktop")
+
+		# --- 1b. Resize WHILE the game is live (phones fire these on rotation/DPI changes; a
+		# layout loop here would freeze the app exactly like the player reports).
+		_log("resizing window to 800x360 during live game")
+		DisplayServer.window_set_size(Vector2i(800, 360))
+		await _frames(20)
+		_log("survived live-game resize; %s" % _env_line())
+		await _shot("03b_game_live_resize")
+		_log("resizing back to 1280x720")
+		DisplayServer.window_set_size(Vector2i(1280, 720))
+		await _frames(20)
+		_log("survived resize back")
 
 		# --- 1. Settings screen (desktop size) ----------------------------------------------
 		get_tree().change_scene_to_file(App.SETTINGS_SCENE)
