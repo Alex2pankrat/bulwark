@@ -164,8 +164,14 @@ jobs:
                 -f content="$(base64 -w0 "$path")"
                 -f branch="$branch")
               if [ -n "$sha" ]; then args+=(-f sha="$sha"); fi
-              gh api "${args[@]}" > /dev/null \
-                && echo "uploaded $target" || echo "UPLOAD FAILED: $target"
+              # The contents API applies secondary rate limits; rapid sequential uploads
+              # sporadically fail, so retry a few times before giving up on a file.
+              local ok=1
+              for attempt in 1 2 3 4; do
+                if gh api "${args[@]}" > /dev/null 2>&1; then ok=0; break; fi
+                sleep 3
+              done
+              if [ "$ok" = 0 ]; then echo "uploaded $target"; else echo "UPLOAD FAILED: $target"; fi
             fi
           }
           put_file /tmp/probe/report.txt "docs/probe/report.txt"
