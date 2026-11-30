@@ -45,8 +45,12 @@ func _build() -> void:
 
 	# Plain Control (not a Container) so we place the panel with explicit offsets below — that
 	# keeps it centred regardless of container size-flag behaviour. Its height drives the scrollbar.
+	# EXPAND_FILL is what makes the scroll hand the child its real WIDTH: a ScrollContainer gives
+	# a plain child only its minimum size (0 here), so the panel it hosts stayed at 246 px forever;
+	# with the flag the child tracks the scroll width and `resized` drives the layout below.
 	_viewport = Control.new()
 	_viewport.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_viewport.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_viewport)
 
 	_panel = SettingsPanel.new()
