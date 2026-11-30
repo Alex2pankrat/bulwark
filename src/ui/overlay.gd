@@ -120,8 +120,19 @@ func set_subtitle(text: String) -> void:
 
 
 ## Adds arbitrary content (e.g. an embedded SettingsPanel) inside the scrolling card.
+##
+## The card also widens: the default dialog width (420/580) would squeeze an embedded
+## settings panel below its two-column threshold, which is exactly how the in-game settings
+## ended up as one tall vertical strip again. The wide cap keeps margins on any viewport.
 func add_custom(control: Control) -> void:
 	_body.add_child(control)
+	# The embedded content re-lays itself out later (e.g. the settings panel switches its
+	# column count); keep the scroll height in sync with it.
+	control.resized.connect(_fit_to_viewport)
+	var wide := minf(920.0, get_viewport_rect().size.x - 24.0)
+	if wide > _card.custom_minimum_size.x:
+		_card.custom_minimum_size.x = wide
+	_column.custom_minimum_size.x = maxf(0.0, wide - 40.0)
 	_fit_to_viewport.call_deferred()
 
 

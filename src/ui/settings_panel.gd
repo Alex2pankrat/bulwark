@@ -166,13 +166,16 @@ func _display_section() -> VBoxContainer:
 	return box
 
 
-## Maps the 0.75..1.4 scale range the settings model clamps to onto the 0..1 slider.
+## Maps the UI_SCALE_MIN..UI_SCALE_MAX scale range onto the 0..1 slider.
 func _scale_to_slider(scale: float) -> float:
-	return clampf((scale - 0.75) / 0.65, 0.0, 1.0)
+	var span := SettingsModel.UI_SCALE_MAX - SettingsModel.UI_SCALE_MIN
+	return clampf((scale - SettingsModel.UI_SCALE_MIN) / span, 0.0, 1.0)
 
 
 func _slider_to_scale(value: float) -> float:
-	return clampf(0.75 + value * 0.65, 0.75, 1.4)
+	var span := SettingsModel.UI_SCALE_MAX - SettingsModel.UI_SCALE_MIN
+	return clampf(SettingsModel.UI_SCALE_MIN + value * span,
+		SettingsModel.UI_SCALE_MIN, SettingsModel.UI_SCALE_MAX)
 
 
 func _scale_label(scale: float) -> String:

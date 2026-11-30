@@ -321,9 +321,12 @@ func _test_settings() -> void:
 	model.set_value("difficulty", 99)
 	_eq(int(model.get_value("difficulty")), 2, "difficulty is clamped")
 	model.set_value("ui_scale", 9.0)
-	_near(float(model.get_value("ui_scale")), 1.4, "ui_scale is clamped high")
+	_near(float(model.get_value("ui_scale")), 2.0, "ui_scale is clamped high")
 	model.set_value("ui_scale", 0.1)
 	_near(float(model.get_value("ui_scale")), 0.75, "ui_scale is clamped low")
+	# Headless has no window/DPI reading, so the physical suggestion must fall back to the
+	# neutral 1.0 rather than inventing a scale from zero dimensions.
+	_eq(UIKit.suggested_ui_scale(), 1.0, "suggested ui_scale falls back to 1.0 headless")
 	model.set_value("unknown_key", 1)
 	_ok(not model.data.has("unknown_key"), "unknown keys are ignored")
 	model.reset()

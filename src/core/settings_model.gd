@@ -12,7 +12,7 @@ const DEFAULTS := {
 	"sfx_volume": 0.8,
 	"difficulty": 1,                 # Balance.Difficulty.NORMAL
 	"language": "en",
-	"ui_scale": 1.0,                 # player-facing content-scale multiplier (0.75..1.4)
+	"ui_scale": 1.0,                 # player-facing content-scale multiplier (UI_SCALE range)
 	"damage_numbers": true,
 	"screen_shake": 0.7,             # 0 = off (accessibility), 1 = full
 	"reduce_motion": false,
@@ -21,6 +21,12 @@ const DEFAULTS := {
 	"tutorial_seen": false,
 	"perf_overlay": false,
 }
+
+## Bounds of the `ui_scale` setting. 0.75 keeps the 720p-basis UI usable on small laptop
+## windows; 2.0 lets high-density phones reach a physically correct touch-target size
+## (see UIKit.suggested_ui_scale for the maths).
+const UI_SCALE_MIN := 0.75
+const UI_SCALE_MAX := 2.0
 
 const LANGUAGES: Array[String] = ["en", "ru"]
 
@@ -57,10 +63,7 @@ func _sanitise(key: String, value: Variant) -> Variant:
 		"master_volume", "music_volume", "sfx_volume", "screen_shake":
 			return clampf(float(value), 0.0, 1.0)
 		"ui_scale":
-			# 0.75 keeps a 720p-height UI usable on a small laptop window; 1.4 restores a
-			# comfortable physical size on 4K monitors and large tablets. Applied through
-			# Window.content_scale_factor (see App._apply_one).
-			return clampf(float(value), 0.75, 1.4)
+			return clampf(float(value), UI_SCALE_MIN, UI_SCALE_MAX)
 		"difficulty":
 			return clampi(int(value), 0, Balance.DIFFICULTY_ORDER.size() - 1)
 		"language":
