@@ -27,13 +27,16 @@ func _ready() -> void:
 
 
 class Driver:
-	extends Node
+	extends Control
+	## Control (not Node) because UIKit.safe_insets() takes a Control; the driver is
+	## invisible and never intercepts input.
 
 	var out_dir := "user://probe"
 	var _report: PackedStringArray = []
 	var _step := 0
 
 	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_run()
 		# Watchdog: if any step aborts the driver coroutine (a script error kills the async
 		# chain, so `_finish` would never run), quit anyway with whatever the report holds.
@@ -113,8 +116,11 @@ class Driver:
 		press.position = center
 		press.global_position = center
 		Input.parse_input_event(press)
-		var release := press.duplicate()
+		var release := InputEventMouseButton.new()
+		release.button_index = MOUSE_BUTTON_LEFT
 		release.pressed = false
+		release.position = center
+		release.global_position = center
 		Input.parse_input_event(release)
 		_log("click dispatched")
 
