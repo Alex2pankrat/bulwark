@@ -268,6 +268,16 @@ class Driver:
 		_log("settings(%s): panel_size=%s columns(int)=%s aspect=%.3f viewport=%s" % [tag,
 			panel.size, panel.get("_columns"), UIKit.viewport_aspect(),
 			get_viewport().get_visible_rect().size])
+		# Ground truth for layout bugs: the whole host chain with sizes, size flags and the
+		# panel's current offsets, so a report pinpoints which node never received its size.
+		var host := panel.get_parent() as Control
+		if host != null:
+			var sc := host.get_parent() as Control
+			_log("settings-chain(%s): host_size=%s host_flags=%d host_min=%s | scroll_size=%s" +
+				" | panel_offsets=(l=%.0f t=%.0f r=%.0f b=%.0f)" % [tag, host.size,
+				int(host.size_flags_horizontal), host.get_combined_minimum_size(),
+				sc.size if sc != null else Vector2.ZERO,
+				panel.offset_left, panel.offset_top, panel.offset_right, panel.offset_bottom])
 		await _shot("settings_%s" % tag)
 
 	func _finish(code: int) -> void:

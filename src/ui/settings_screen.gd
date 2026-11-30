@@ -42,6 +42,10 @@ func _build() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(scroll)
 	_scroll = scroll
+	# The scroll is sized by its parent column one container-sort earlier than its own children,
+	# so `resized` here is the deterministic "the real width exists now" signal for the panel
+	# layout below (a fresh node per rebuild, so the connection cannot stack).
+	scroll.resized.connect(_layout_panel)
 
 	# Plain Control (not a Container) so we place the panel with explicit offsets below — that
 	# keeps it centred regardless of container size-flag behaviour. Its height drives the scrollbar.
@@ -91,12 +95,20 @@ func _build() -> void:
 func _layout_panel() -> void:
 	if _panel == null or _viewport == null:
 		return
-	if _viewport.size.x <= 0.0:
+	# Width source: the scroll host once the container sort has stretched it (EXPAND_FILL);
+	# otherwise the scroll itself, which its parent column sizes one sort earlier. The fallback
+	# keeps the very first layout deterministic instead of depending on sort ordering. The
+	# subtraction reserves room for the vertical scrollbar (horizontal scrolling is disabled,
+	# so a couple of spare pixels are invisible; missing room would clip the right column).
+	var track := _viewport.size.x
+	if track <= 0.0 and _scroll != null:
+		track = _scroll.size.x - 16.0
+	if track <= 0.0:
 		return
 	var max_width := PANEL_MAX_WIDTH_COMPACT if UIKit.is_compact() else PANEL_MAX_WIDTH
-	var width := mini(max_width, maxf(420.0, _viewport.size.x - 32.0))
+	var width := mini(max_width, maxf(420.0, track - 32.0))
 	var height := maxf(_panel.min_size.y, 200.0)
-	var x := maxf(8.0, (_viewport.size.x - width) * 0.5)
+	var x := maxf(8.0, (track - width) * 0.5)
 	_panel.offset_left = x
 	_panel.offset_top = 4.0
 	_panel.offset_right = x + width
