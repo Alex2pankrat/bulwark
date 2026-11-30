@@ -10,6 +10,10 @@ signal skip_pressed()
 
 var _tip_label: Label
 var _step_label: Label
+var _card: PanelContainer
+var _float_left := 12.0
+var _float_top := 70.0
+var _float_right := 12.0
 var _compact := false
 
 
@@ -21,16 +25,30 @@ func _ready() -> void:
 	_build()
 
 
-func _build() -> void:
-	var card := UIKit.panel("OverlayPanel")
-	card.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	card.offset_left = 12.0
-	card.offset_top = 70.0 if not _compact else 64.0
-	card.offset_right = -12.0
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(card)
+## Called by the game screen on layout so the card respects the safe area and stays clear of
+## the HUD's side dock (it used to run under the dock's buttons on wide viewports).
+func set_float_margins(left: float, top: float, right: float) -> void:
+	_float_left = left
+	_float_top = top + (6.0 if not _compact else 4.0)
+	_float_right = right
+	if _card != null and is_node_ready():
+		_apply_float_margins()
 
-	var body := UIKit.card_body(card, 10)
+
+func _apply_float_margins() -> void:
+	_card.offset_left = _float_left
+	_card.offset_top = _float_top
+	_card.offset_right = -_float_right
+
+
+func _build() -> void:
+	_card = UIKit.panel("OverlayPanel")
+	_card.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_card)
+	_apply_float_margins()
+
+	var body := UIKit.card_body(_card, 10)
 	_step_label = UIKit.label("", "TinyLabel")
 	_step_label.add_theme_color_override("font_color", Palette.ACCENT)
 	body.add_child(_step_label)

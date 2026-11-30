@@ -20,12 +20,20 @@ signal closed()
 signal layout_changed()
 
 ## Minimum panel width before the sections split into two columns.
-const TWO_COLUMN_MIN_WIDTH := 760.0
+const TWO_COLUMN_MIN_WIDTH := 700.0
+## On wide-but-short viewports (a phone in landscape: ~800x360 base) two columns are used even
+## below that width, because the limiting dimension there is *height*: stacking seven sections
+## into one tall strip means most of the screen is scrollbar, while two ~380 px columns keep
+## every control reachable and roughly half the content visible at once.
+const TWO_COLUMN_WIDE_ASPECT := 1.6
+const TWO_COLUMN_WIDE_MIN_WIDTH := 620.0
 
 var _compact := false
 
 var _shake_slider: ValueSlider
 var _shake_value: Label
+var _scale_slider: ValueSlider
+var _scale_value: Label
 var _body: Control
 var _columns := 1
 var _save_status_label: Label
@@ -53,7 +61,7 @@ func _build() -> void:
 ## throw away a slider the player is dragging.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED and is_node_ready():
-		var desired := 2 if size.x >= TWO_COLUMN_MIN_WIDTH else 1
+		var desired := _desired_columns()
 		if desired != _columns:
 			_columns = desired
 			_build()
@@ -62,9 +70,17 @@ func _notification(what: int) -> void:
 	# GDScript, and calling it is a parse error on Godot 4.7.
 
 
+func _desired_columns() -> int:
+	var wide_aspect := UIKit.viewport_aspect() >= TWO_COLUMN_WIDE_ASPECT
+	if size.x >= TWO_COLUMN_MIN_WIDTH or (wide_aspect and size.x >= TWO_COLUMN_WIDE_MIN_WIDTH):
+		return 2
+	return 1
+
+
 func _layout_sections() -> void:
 	var sections: Array = [
 		_audio_section(),
+		_display_section(),
 		_gameplay_section(),
 		_performance_section(),
 		_accessibility_section(),
@@ -122,6 +138,53 @@ func _gameplay_section() -> VBoxContainer:
 	return box
 
 
+## Interface scale: the automatic stretch scale is resolution-dependent, so a fixed pixel UI
+## is always wrong on one end of the device spectrum. This exposes Window.content_scale_factor
+## to the player, as the engine docs suggest, instead of guessing one value for everyone.
+func _display_section() -> VBoxContainer:
+	var box := _section_box()
+	box.add_child(_heading(Loc.t("settings.display")))
+	_scale_slider = ValueSlider.new()
+	_scale_slider.value = _scale_to_slider(float(App.get_setting("ui_scale")))
+	_scale_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scale_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_scale_slider.value_changed.connect(func(value: float) -> void:
+		_on_scale_changed(value))
+	var row := UIKit.hbox(10)
+	row.add_child(Glyph.of("speed", 18 if not _compact else 22, Palette.TEXT_MUTED))
+	var label := UIKit.label(Loc.t("settings.ui_scale"), "SmallLabel")
+	label.custom_minimum_size.x = 150 if not _compact else 170
+	if _compact:
+		label.add_theme_font_size_override("font_size", 16)
+	row.add_child(label)
+	row.add_child(_scale_slider)
+	_scale_value = UIKit.label(_scale_label(float(App.get_setting("ui_scale"))), "TinyLabel")
+	_scale_value.custom_minimum_size.x = 44
+	_scale_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(_scale_value)
+	box.add_child(row)
+	return box
+
+
+## Maps the 0.75..1.4 scale range the settings model clamps to onto the 0..1 slider.
+func _scale_to_slider(scale: float) -> float:
+	return clampf((scale - 0.75) / 0.65, 0.0, 1.0)
+
+
+func _slider_to_scale(value: float) -> float:
+	return clampf(0.75 + value * 0.65, 0.75, 1.4)
+
+
+func _scale_label(scale: float) -> String:
+	return "%d%%" % roundi(scale * 100.0)
+
+
+func _on_scale_changed(slider_value: float) -> void:
+	var scale := snappedf(_slider_to_scale(slider_value), 0.05)
+	App.set_setting("ui_scale", scale)
+	_scale_value.text = _scale_label(scale)
+
+
 func _performance_section() -> VBoxContainer:
 	var box := _section_box()
 	box.add_child(_heading(Loc.t("settings.performance")))
@@ -151,7 +214,10 @@ func _licence_section() -> VBoxContainer:
 func _save_section() -> VBoxContainer:
 	var box := _section_box()
 	box.add_child(_heading(Loc.t("settings.save_data")))
-	var help := UIKit.wrapped(Loc.t("settings.save_data_help"), "SmallLabel", 460)
+	# No fixed minimum width: in a two-column layout a column can be ~300 px, and a 460 px
+	# floor would overflow it. The row below wraps naturally instead.
+	var help := UIKit.wrapped(Loc.t("settings.save_data_help"), "SmallLabel")
+	help.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if _compact:
 		help.add_theme_font_size_override("font_size", 16)
 	box.add_child(help)
@@ -159,10 +225,10 @@ func _save_section() -> VBoxContainer:
 	var row := UIKit.hbox(8)
 	var export_button := UIKit.button(Loc.t("settings.export_save"), "GhostButton",
 		func() -> void: App.export_save())
-	export_button.custom_minimum_size = Vector2(140, 34 if not _compact else 42)
+	export_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var import_button := UIKit.button(Loc.t("settings.import_save"), "GhostButton",
 		func() -> void: App.import_save())
-	import_button.custom_minimum_size = Vector2(140, 34 if not _compact else 42)
+	import_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(export_button)
 	row.add_child(import_button)
 	box.add_child(row)

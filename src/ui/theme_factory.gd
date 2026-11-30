@@ -15,7 +15,9 @@ const SIZES := {
 	"heading": 19,
 	"body": 16,
 	"small": 14,
-	"tiny": 12,
+	# 12 px on a 720p-height UI renders under 4 mm of x-height on most phones; 13 keeps
+	# captions readable while staying visually secondary (WCAG contrast handled in Palette).
+	"tiny": 13,
 }
 
 static var _theme: Theme

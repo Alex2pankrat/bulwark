@@ -9,12 +9,11 @@ extends Control
 ##   * This node is the only place that knows the *rules*: gold, lives, damage resolution,
 ##     auras, leaks and the win/lose conditions.
 
-const BOARD_MARGIN_TOP := 78.0
-const BOARD_MARGIN_BOTTOM := 172.0
-const BOARD_MARGIN_SIDE := 16.0
-## Inset left on a phone-sized viewport: the HUD floats over the board instead of reserving
-## margins, so the board can use the whole screen.
-const COMPACT_INSET := 8.0
+## Board inset from the screen edges. The HUD reserves its dock area separately (asked via
+## HUD.side_reserve()/bottom_reserve()), so the board is framed to exactly the free space:
+## on a 1280x720 viewport the old fixed 78+172 px top/bottom margins scaled the board down
+## to ~0.73x of its design size; with dock reservations it renders at ~1.1x instead.
+const BOARD_EDGE := 8.0
 const SPEEDS: Array[int] = [1, 2, 3]
 
 var level_index: int = 0
@@ -88,6 +87,7 @@ func _ready() -> void:
 	Audio.play_music("battle")
 	_setup_tutorial()
 	resized.connect(_layout)
+	_hud.dock_changed.connect(_layout)
 	_layout()
 
 
@@ -198,18 +198,26 @@ func _compact_viewport() -> bool:
 	return UIKit.is_compact()
 
 
+## Frames the board into the area the HUD's active dock leaves free, plus the device safe
+## area (notch / gesture bar) — the game scene is not a `Screen`, so without this the HUD
+## chips would sit under a phone's camera cutout.
 func _layout() -> void:
 	if _board_root == null:
 		return
 	var compact := _compact_viewport()
 	if _board_bg != null:
 		_board_bg.visible = compact
-	var margin_side := COMPACT_INSET if compact else BOARD_MARGIN_SIDE
-	var margin_top := COMPACT_INSET if compact else BOARD_MARGIN_TOP
-	var margin_bottom := COMPACT_INSET if compact else BOARD_MARGIN_BOTTOM
+	var insets := UIKit.safe_insets(self)
+	var reserve_side := 0.0
+	var reserve_bottom := 0.0
+	if _hud != null:
+		reserve_side = _hud.side_reserve()
+		reserve_bottom = _hud.bottom_reserve()
 	var available := Rect2(
-		Vector2(margin_side, margin_top),
-		size - Vector2(margin_side * 2.0, margin_top + margin_bottom))
+		Vector2(BOARD_EDGE + insets.x, BOARD_EDGE + insets.y),
+		size - Vector2(
+			reserve_side + BOARD_EDGE * 2.0 + insets.x + insets.z,
+			reserve_bottom + BOARD_EDGE * 2.0 + insets.y + insets.w))
 	if available.size.x <= 0.0 or available.size.y <= 0.0:
 		return
 	var board_size := grid.board_size()
@@ -217,6 +225,7 @@ func _layout() -> void:
 	_board_root.scale = Vector2(scale_factor, scale_factor)
 	_base_board_position = available.position + (available.size - board_size * scale_factor) * 0.5
 	_board_root.position = _base_board_position
+	_layout_tutorial_banner()
 
 
 # --- Frame loop ------------------------------------------------------------------------------------
@@ -1042,11 +1051,11 @@ func _open_pause() -> void:
 		func() -> void: choose.call(_resume))
 	overlay.add_button(Loc.t("common.restart"), "",
 		func() -> void: choose.call(_restart))
-	overlay.add_button(Loc.t("menu.settings"), "GhostButton", func() -> void:
-		choose.call(func() -> void:
-			Engine.time_scale = 1.0
-			App.set_paused(false)
-			App.open_settings(App.GAME_SCENE)))
+	# Settings open *inside* this scene: routing them through App.open_settings() used to
+	# reload the game scene on the way back, silently restarting the level the player was
+	# in the middle of.
+	overlay.add_button(Loc.t("menu.settings"), "GhostButton",
+		func() -> void: choose.call(_open_settings_overlay))
 	overlay.add_button(Loc.t("menu.levels"), "GhostButton", func() -> void:
 		choose.call(func() -> void:
 			Engine.time_scale = 1.0
@@ -1055,6 +1064,21 @@ func _open_pause() -> void:
 	overlay.focus_default()
 	_overlay = overlay
 	overlay.dismissed.connect(_resume)
+
+
+## Settings as a modal over the paused level. The game stays frozen underneath; closing the
+## dialog resumes exactly where the player left off.
+func _open_settings_overlay() -> void:
+	App.set_paused(true)
+	var overlay := Overlay.open(self, Loc.t("settings.title"), "")
+	var panel := SettingsPanel.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overlay.add_custom(panel)
+	overlay.add_button(Loc.t("common.back"), "PrimaryButton",
+		func() -> void: overlay.close())
+	overlay.dismissed.connect(_resume)
+	overlay.focus_default()
+	_overlay = overlay
 
 
 func _resume() -> void:
@@ -1075,7 +1099,19 @@ func _setup_tutorial() -> void:
 	_tutorial.step_changed.connect(_on_tutorial_step)
 	_tutorial.completed.connect(_on_tutorial_completed)
 	_tutorial_banner.skip_pressed.connect(_on_tutorial_skip)
+	_layout_tutorial_banner()
 	_tutorial.start()
+
+
+## Keeps the floating tutorial card out of the safe area and clear of the HUD's side dock.
+func _layout_tutorial_banner() -> void:
+	if _tutorial_banner == null or not is_instance_valid(_tutorial_banner):
+		return
+	var insets := UIKit.safe_insets(self)
+	var side_reserve := _hud.side_reserve() if _hud != null else 0.0
+	_tutorial_banner.set_float_margins(
+		BOARD_EDGE + insets.x, BOARD_EDGE + insets.y,
+		side_reserve + BOARD_EDGE + insets.z)
 
 
 func _on_tutorial_step(step_index: int, total: int, tip_key: String) -> void:

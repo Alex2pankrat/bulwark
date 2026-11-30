@@ -3,7 +3,9 @@ extends Screen
 ##
 ## The panel is centred and grows up to a readable maximum width, so it is never a thin
 ## 420 px column stretched down a desktop window, and never squeezed on a phone. The panel
-## itself switches between one and two columns from its own size.
+## itself switches between one and two columns from its own size (two columns whenever the
+## viewport is landscape-shaped — that is what keeps the screen from turning into a tall
+## vertical strip on phones).
 
 ## Maximum panel width before it stops growing (centred on wider screens). On compact screens
 ## the panel is allowed to use more of the viewport so it never feels cramped on a phone.
@@ -12,6 +14,7 @@ const PANEL_MAX_WIDTH_COMPACT := 1200.0
 
 var _panel: SettingsPanel
 var _viewport: Control
+var _scroll: ScrollContainer
 var _lang_connected := false
 var _resized_connected := false
 
@@ -25,10 +28,12 @@ func _build() -> void:
 	var header := UIKit.hbox(12)
 	header.add_child(UIKit.icon_button("back", Palette.TEXT, func() -> void:
 		Audio.play_sfx("ui_back", -6.0)
-		on_back(), 44 if not compact else 52))
+		on_back(), 48 if not compact else 52))
 	header.add_child(UIKit.label(Loc.t("settings.title"), "TitleLabel"))
 	header.add_child(UIKit.spacer(true))
-	header.add_child(UIKit.label(Loc.t("settings.saved"), "TinyLabel"))
+	var saved := UIKit.label(Loc.t("settings.saved"), "SmallLabel")
+	saved.add_theme_color_override("font_color", Palette.TEXT_MUTED)
+	header.add_child(saved)
 	column.add_child(header)
 
 	var scroll := ScrollContainer.new()
@@ -36,6 +41,7 @@ func _build() -> void:
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(scroll)
+	_scroll = scroll
 
 	# Plain Control (not a Container) so we place the panel with explicit offsets below — that
 	# keeps it centred regardless of container size-flag behaviour. Its height drives the scrollbar.
@@ -92,6 +98,10 @@ func _rebuild() -> void:
 		child.queue_free()
 	_lang_connected = false
 	_build()
+	# A language switch rebuilds the whole screen from the top; keep the player at the start
+	# instead of dropping them mid-scroll on a section that may no longer exist there.
+	if _scroll != null:
+		_scroll.scroll_vertical = 0
 
 
 func on_back() -> void:

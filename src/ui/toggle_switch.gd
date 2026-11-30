@@ -1,11 +1,17 @@
 class_name ToggleSwitch
 extends Control
 ## A minimal switch (pill + sliding knob). Also usable with keyboard/gamepad focus.
+##
+## The visible pill is 58x34, but the control itself reserves a 44 px tall hit area: Apple HIG
+## floors tappable controls at 44x44pt and Material Design at 48x48dp. The previous 52x30
+## control was below both and, worse, the whole row-height was not tappable — only the pill.
+## The pill is drawn centred inside the taller hit box, so the layout stays the same.
 
 signal toggled(is_on: bool)
 
-const WIDTH := 52.0
-const HEIGHT := 30.0
+const WIDTH := 58.0
+const PILL_HEIGHT := 34.0
+const HIT_HEIGHT := 44.0
 
 @export var is_on: bool = false:
 	set = set_on
@@ -14,7 +20,7 @@ var _anim: float = 0.0
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(WIDTH, HEIGHT)
+	custom_minimum_size = Vector2(WIDTH, HIT_HEIGHT)
 	focus_mode = Control.FOCUS_ALL
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_anim = 1.0 if is_on else 0.0
@@ -40,13 +46,14 @@ func _set_anim(v: float) -> void:
 
 
 func _draw() -> void:
-	var radius := size.y * 0.5
+	var radius := PILL_HEIGHT * 0.5
+	var pill := Rect2(Vector2(0.0, (size.y - PILL_HEIGHT) * 0.5), Vector2(size.x, PILL_HEIGHT))
 	var bg := Palette.ACCENT.lerp(Palette.SURFACE_HI, 1.0 - _anim)
-	_draw_pill(Rect2(Vector2.ZERO, size), radius, bg)
-	var knob_x := lerpf(radius, size.x - radius, _anim)
-	draw_circle(Vector2(knob_x, size.y * 0.5), radius - 5.0, Palette.TEXT)
+	_draw_pill(pill, radius, bg)
+	var knob_x := lerpf(radius, pill.size.x - radius, _anim)
+	draw_circle(Vector2(knob_x, pill.position.y + radius), radius - 5.0, Palette.TEXT)
 	if has_focus():
-		_draw_pill(Rect2(Vector2(-3, -3), size + Vector2(6, 6)), radius + 3.0,
+		_draw_pill(Rect2(pill.position - Vector2(3, 3), pill.size + Vector2(6, 6)), radius + 3.0,
 			Palette.with_alpha(Palette.ACCENT, 0.0), Palette.ACCENT)
 
 

@@ -74,24 +74,9 @@ func _apply_safe_area() -> void:
 	content_offset(insets)
 
 
+## Delegated to `UIKit` so the in-level HUD (which is not a Screen) applies the same insets.
 func safe_area_insets() -> Vector4:
-	var window_size := Vector2(DisplayServer.window_get_size())
-	if window_size.x <= 0.0 or window_size.y <= 0.0:
-		return Vector4.ZERO
-	var safe := Rect2(DisplayServer.get_display_safe_area())
-	if safe.size.x <= 0.0 or safe.size.y <= 0.0:
-		return Vector4.ZERO
-	var window := Rect2(Vector2.ZERO, window_size)
-	var inner := safe.intersection(window)
-	if inner.size.x <= 0.0 or inner.size.y <= 0.0:
-		return Vector4.ZERO
-	var viewport_size := get_viewport_rect().size
-	var scale := Vector2(viewport_size.x / window_size.x, viewport_size.y / window_size.y)
-	return Vector4(
-		maxf(inner.position.x * scale.x, 0.0),
-		maxf(inner.position.y * scale.y, 0.0),
-		maxf((window_size.x - inner.end.x) * scale.x, 0.0),
-		maxf((window_size.y - inner.end.y) * scale.y, 0.0))
+	return UIKit.safe_insets(self)
 
 
 ## `insets` is (left, top, right, bottom) in viewport pixels on top of the base padding.

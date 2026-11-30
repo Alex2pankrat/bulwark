@@ -383,6 +383,12 @@ msgstr "Музыка"
 msgid "Effects"
 msgstr "Эффекты"
 
+msgid "Display"
+msgstr "Экран"
+
+msgid "Interface scale"
+msgstr "Масштаб интерфейса"
+
 msgid "Gameplay"
 msgstr "Игра"
 

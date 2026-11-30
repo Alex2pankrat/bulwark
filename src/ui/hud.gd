@@ -2,12 +2,29 @@ class_name HUD
 extends Control
 ## In-level interface: status chips, wave control, build bar, ability bar, tower inspector.
 ##
-## Layout is deliberately overlay-based (top strip + bottom strip, empty middle) rather than a
-## side panel: it survives portrait, landscape and ultrawide without a second layout code path,
-## keeps the whole board visible, and puts build buttons under the thumbs on a phone.
-##
 ## The HUD never reads game state directly — the game screen pushes values in, the HUD emits
 ## intents out.
+##
+## ## Layout model
+##
+## Every persistent control lives in one of two *docks*, and the board never sits under them,
+## so nothing covers tiles the player wants to tap:
+##
+##   * **Side dock** (default, viewport aspect >= UIKit.DOCK_SIDE_ASPECT): a column on the
+##     right edge — chips, speed/pause/cancel, the build grid, abilities, tower inspector.
+##     On 16:9 and wider screens height is the scarce dimension, and a column costs the board
+##     far less area than a horizontal bar: a 1280x720 board used to be squeezed to ~0.73x by
+##     the old 78+172 px top/bottom margins, while the column leaves it at ~1.1x.
+##   * **Bottom dock** (squarer viewports — 4:3 tablets, portrait-ish windows): chips and
+##     controls above the build bar in a bottom strip. When width is scarce, taking a column
+##     out of it hurts more than a short strip of the abundant nothing at the bottom edge.
+##
+## Transient cards (wave status during prep, toasts, the tutorial banner) float over the
+## board: they are shown exactly when the board is idle, so they never hide gameplay.
+##
+## The same widget instances are re-parented between the docks (state survives the switch);
+## the dock decision is re-evaluated on resize, and GameScreen re-frames the board via
+## `side_reserve()` / `bottom_reserve()` and the `dock_changed` signal.
 
 signal build_selected(tower_id: String)
 signal call_wave_pressed()
@@ -20,9 +37,21 @@ signal sell_pressed()
 signal targeting_pressed()
 signal module_pressed(module_id: String)
 signal panel_closed()
+## Emitted after the dock switched between side column and bottom bar, so the game screen can
+## re-frame the board into the new free area.
+signal dock_changed()
 
-const CHIP_HEIGHT := 40.0
+## Free-space reservation per dock, in viewport pixels (base coordinates). The side column is
+## wide enough for a readable two-column build grid and a narrow tower inspector; the bottom
+## strip is exactly chips + separation + build row.
+const EDGE := 8.0
+const SIDE_DOCK_WIDTH := 204.0
+const SIDE_DOCK_WIDTH_COMPACT := 172.0
+const BOTTOM_DOCK_HEIGHT := 134.0       ## chips 44 + separation 8 + build row 82
+const BOTTOM_DOCK_HEIGHT_COMPACT := 164.0  ## chips 52 + separation 8 + build row 104
+const CHIP_HEIGHT := 44.0
 const CHIP_HEIGHT_COMPACT := 52.0
+const FLOAT_GAP := 6.0
 
 var _lives_label: Label
 var _gold_label: Label
@@ -31,9 +60,13 @@ var _status_label: Label
 var _status_hint: Label
 var _call_button: Button
 var _speed_button: Button
-var _speed_glyph: Glyph
+var _pause_button: Button
 var _cancel_button: Button
-var _build_row: HBoxContainer
+var _chip_panels: Array[PanelContainer] = []
+var _controls_row: HBoxContainer
+var _top_row: HBoxContainer
+var _bottom_slot: HBoxContainer
+var _build_holder: Container
 var _build_mode_active := false
 var _ability_row: HBoxContainer
 var _preview_row: HBoxContainer
@@ -41,14 +74,22 @@ var _tower_panel: TowerPanel
 var _toast: PanelContainer
 var _toast_label: Label
 var _status_panel: PanelContainer
+var _status_wrapper: VBoxContainer
 var _toast_tween: Tween
 var _build_buttons: Dictionary = {}
 var _ability_buttons: Dictionary = {}
-var _bottom_slot: HBoxContainer
+var _side_column: VBoxContainer
+var _bottom_column: VBoxContainer
+var _side_dock: MarginContainer
+var _bottom_dock: MarginContainer
+var _disposables: Array[Control] = []
 var _selected_tower_id := ""
 var _wave_total: int = 1
 var _endless := false
 var _compact := false
+var _side_mode := true
+var _insets := Vector4.ZERO
+var _last_gold := 0
 
 
 func _ready() -> void:
@@ -56,64 +97,102 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_compact = UIKit.is_compact()
 	_build()
+	_apply_dock()
 
 
 # --- Construction ---------------------------------------------------------------------------------
 
 func _build() -> void:
-	var column := VBoxContainer.new()
-	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_theme_constant_override("separation", 0)
-	add_child(column)
+	_side_dock = MarginContainer.new()
+	_side_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_side_dock.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_side_dock)
+	_side_column = UIKit.vbox(8)
+	_side_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_side_dock.add_child(_side_column)
 
-	column.add_child(_margin(_build_top_bar(), 14, 12, 14, 0))
-	column.add_child(UIKit.spacer(false, true))
-	column.add_child(_margin(_build_bottom_bar(), 14, 0, 14, 12))
+	_bottom_dock = MarginContainer.new()
+	_bottom_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bottom_dock.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_bottom_dock)
+	_bottom_column = UIKit.vbox(8)
+	_bottom_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bottom_dock.add_child(_bottom_column)
+	_top_row = UIKit.hbox(8)
+	_top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bottom_column.add_child(_top_row)
+	_bottom_column.add_child(UIKit.spacer(false, true))
+	_bottom_slot = UIKit.hbox(12)
+	_bottom_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bottom_column.add_child(_bottom_slot)
 
+	_build_widgets()
+	_build_status_card()
 	_build_toast()
 
 
-func _build_top_bar() -> Control:
-	var row := UIKit.hbox(8)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+## Creates every shared widget once. Placement happens in `_fill_side_dock` / `_fill_bottom_dock`,
+## which move the same nodes between the docks so their state (labels, cooldowns, selection)
+## survives a dock switch.
+func _build_widgets() -> void:
+	_lives_label = _chip("heart", Palette.DANGER)
+	_gold_label = _chip("coin", Palette.GOLD)
+	_wave_label = _chip("wave", Palette.ACCENT)
 
-	_lives_label = _chip(row, "heart", Palette.DANGER)
-	_gold_label = _chip(row, "coin", Palette.GOLD)
-	_wave_label = _chip(row, "wave", Palette.ACCENT)
-	row.add_child(UIKit.spacer(true))
+	_controls_row = UIKit.hbox(8)
+	_controls_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_speed_button = UIKit.button("1×", "ChipButton", func() -> void: speed_pressed.emit())
 	_speed_button.custom_minimum_size = Vector2(58 if not _compact else 70, _chip_height())
-	row.add_child(_speed_button)
+	_controls_row.add_child(_speed_button)
 	# Visible only while a tower is armed for placement, so the player has an explicit way out
 	# (a "cancel zone") without tapping the armed build button again.
 	_cancel_button = UIKit.button(Loc.t("common.cancel"), "ChipButton",
 		func() -> void: cancel_pressed.emit())
 	_cancel_button.custom_minimum_size = Vector2(96 if not _compact else 116, _chip_height())
+	_cancel_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_cancel_button.visible = false
-	row.add_child(_cancel_button)
-	# On a phone the ability bar moves up here: the bottom strip stays narrow so the board
-	# underneath is as free as possible, and abilities sit with the other always-visible
-	# controls where the right thumb reaches them easily.
-	if _compact:
-		_ability_row = UIKit.hbox(8)
-		_ability_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(_ability_row)
-	row.add_child(UIKit.icon_button("pause", Palette.TEXT, func() -> void: pause_pressed.emit(),
-		_chip_height()))
-	return row
+	_controls_row.add_child(_cancel_button)
+	_pause_button = UIKit.icon_button("pause", Palette.TEXT, func() -> void: pause_pressed.emit(),
+		_chip_height())
+	_controls_row.add_child(_pause_button)
+
+	_ability_row = UIKit.hbox(8)
+	_ability_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	_build_holder = HBoxContainer.new()
+	_build_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_holder.add_theme_constant_override("separation", 8)
+
+	_tower_panel = TowerPanel.new()
+	_tower_panel.visible = false
+	_tower_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tower_panel.upgrade_pressed.connect(func() -> void: upgrade_pressed.emit())
+	_tower_panel.sell_pressed.connect(func() -> void: sell_pressed.emit())
+	_tower_panel.targeting_pressed.connect(func() -> void: targeting_pressed.emit())
+	_tower_panel.module_pressed.connect(func(id: String) -> void: module_pressed.emit(id))
+	_tower_panel.closed.connect(func() -> void: panel_closed.emit())
 
 
-func _build_bottom_bar() -> Control:
-	var column := UIKit.vbox(8)
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+func _build_status_card() -> void:
+	# Wave status: one centred card floating above the board's bottom edge, hidden while a
+	# wave is running so the board gets the whole screen exactly when the player is looking
+	# at it. It lives outside the docks because both docks must leave it visible.
+	_status_wrapper = VBoxContainer.new()
+	_status_wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status_wrapper.anchor_left = 0.0
+	_status_wrapper.anchor_top = 1.0
+	_status_wrapper.anchor_right = 1.0
+	_status_wrapper.anchor_bottom = 1.0
+	_status_wrapper.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_status_wrapper.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_status_wrapper.alignment = BoxContainer.ALIGNMENT_END
+	add_child(_status_wrapper)
 
-	# Wave status: one centred card above the build bar, hidden while a wave is running so the
-	# board gets the whole screen exactly when the player is looking at it.
 	_status_panel = UIKit.panel("HudPanel")
 	_status_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var status_box := UIKit.hbox(14)
+	status_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_panel.add_child(status_box)
 	var text_box := UIKit.vbox(2)
 	text_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -132,48 +211,16 @@ func _build_bottom_bar() -> Control:
 	_call_button = UIKit.button(Loc.t("game.call_now"), "PrimaryButton",
 		func() -> void: call_wave_pressed.emit())
 	_call_button.custom_minimum_size = Vector2(196 if not _compact else 240,
-		42 if not _compact else 54)
+		44 if not _compact else 54)
 	status_box.add_child(_call_button)
-	var status_wrapper := UIKit.hbox(0)
-	status_wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	status_wrapper.alignment = BoxContainer.ALIGNMENT_CENTER
-	status_wrapper.add_child(_status_panel)
-	column.add_child(status_wrapper)
-
-	_bottom_slot = UIKit.hbox(12)
-	_bottom_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	_build_row = UIKit.hbox(8)
-	_build_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_bottom_slot.add_child(_build_row)
-
-	_tower_panel = TowerPanel.new()
-	_tower_panel.visible = false
-	_tower_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tower_panel.upgrade_pressed.connect(func() -> void: upgrade_pressed.emit())
-	_tower_panel.sell_pressed.connect(func() -> void: sell_pressed.emit())
-	_tower_panel.targeting_pressed.connect(func() -> void: targeting_pressed.emit())
-	_tower_panel.module_pressed.connect(func(id: String) -> void: module_pressed.emit(id))
-	_tower_panel.closed.connect(func() -> void: panel_closed.emit())
-	_bottom_slot.add_child(_tower_panel)
-
-	if not _compact:
-		_bottom_slot.add_child(UIKit.spacer(true))
-		_ability_row = UIKit.hbox(8)
-		_ability_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_bottom_slot.add_child(_ability_row)
-	column.add_child(_bottom_slot)
-	return column
-
-
-## Height of the status chips; larger on compact screens so they stay finger-tappable.
-func _chip_height() -> float:
-	return CHIP_HEIGHT_COMPACT if _compact else CHIP_HEIGHT
+	_status_wrapper.add_child(_status_panel)
 
 
 func _build_toast() -> void:
 	_toast = UIKit.panel("HudPanel")
 	_toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_toast.grow_vertical = Control.GROW_DIRECTION_END
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast.visible = false
 	_toast.modulate = Color(1, 1, 1, 0)
@@ -183,35 +230,211 @@ func _build_toast() -> void:
 	add_child(_toast)
 
 
-func _margin(child: Control, left: int, top: int, right: int, bottom: int) -> MarginContainer:
-	var box := UIKit.margin(child, left, top, right, bottom)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	return box
-
-
 ## Status pill: icon + value, `MOUSE_FILTER_IGNORE` so taps fall through to the board.
-func _chip(row: HBoxContainer, glyph: String, color: Color) -> Label:
+func _chip(glyph: String, color: Color) -> Label:
 	var panel := UIKit.panel("HudPanel")
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.custom_minimum_size.y = _chip_height()
 	var box := UIKit.hbox(6)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(box)
-	box.add_child(Glyph.of(glyph, 17 if not _compact else 21, color))
+	box.add_child(Glyph.of(glyph, 18 if not _compact else 21, color))
 	var value := UIKit.label("0", "NumberLabel")
-	value.add_theme_font_size_override("font_size", 18 if not _compact else 22)
+	value.add_theme_font_size_override("font_size", 20 if not _compact else 22)
 	box.add_child(value)
-	row.add_child(panel)
+	_chip_panels.append(panel)
+	# Placement (top row vs stacked column) happens in the dock fill below.
 	return value
+
+
+## Height of the status chips; larger on compact screens so they stay finger-tappable.
+func _chip_height() -> float:
+	return CHIP_HEIGHT_COMPACT if _compact else CHIP_HEIGHT
+
+
+# --- Dock selection -------------------------------------------------------------------------------
+
+## Width the game screen must keep free on the right when the side dock is active.
+func side_reserve() -> float:
+	if not _side_mode:
+		return 0.0
+	return (SIDE_DOCK_WIDTH_COMPACT if _compact else SIDE_DOCK_WIDTH) + EDGE
+
+
+## Height the game screen must keep free at the bottom when the bottom dock is active.
+func bottom_reserve() -> float:
+	if _side_mode:
+		return 0.0
+	return (BOTTOM_DOCK_HEIGHT_COMPACT if _compact else BOTTOM_DOCK_HEIGHT) + EDGE
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED and is_node_ready():
+		var side := UIKit.docks_to_side()
+		_insets = UIKit.safe_insets(self)
+		if side != _side_mode:
+			_apply_dock()
+		else:
+			_apply_margins()
+			_relayout_floats()
+
+
+## Chooses the dock for the current viewport, moves the shared widgets into it and applies
+## the safe-area insets. Cheap enough to call on every resize; only an actual mode change
+## re-parents widgets.
+func _apply_dock() -> void:
+	var side := UIKit.docks_to_side()
+	var changed := side != _side_mode
+	_side_mode = side
+	_insets = UIKit.safe_insets(self)
+	_side_dock.visible = side
+	_bottom_dock.visible = not side
+	if side:
+		_fill_side_dock()
+	else:
+		_fill_bottom_dock()
+	_apply_margins()
+	_relayout_floats()
+	if changed:
+		dock_changed.emit()
+
+
+func _apply_margins() -> void:
+	var width := SIDE_DOCK_WIDTH_COMPACT if _compact else SIDE_DOCK_WIDTH
+	var height := BOTTOM_DOCK_HEIGHT_COMPACT if _compact else BOTTOM_DOCK_HEIGHT
+	_side_dock.add_theme_constant_override("margin_left", int(EDGE + _insets.x))
+	_side_dock.add_theme_constant_override("margin_top", int(EDGE + _insets.y))
+	_side_dock.add_theme_constant_override("margin_right", int(width + EDGE + _insets.z))
+	_side_dock.add_theme_constant_override("margin_bottom", int(EDGE + _insets.w))
+	_bottom_dock.add_theme_constant_override("margin_left", int(EDGE + _insets.x))
+	_bottom_dock.add_theme_constant_override("margin_top", int(EDGE + _insets.y))
+	_bottom_dock.add_theme_constant_override("margin_right", int(EDGE + _insets.z))
+	_bottom_dock.add_theme_constant_override("margin_bottom", int(height + EDGE + _insets.w))
+
+
+## Moves `node` under `parent` (at `index` if given) without freeing it, preserving state.
+func _move(node: Node, parent: Node, index: int = -1) -> void:
+	var previous := node.get_parent()
+	if previous != null:
+		previous.remove_child(node)
+	parent.add_child(node)
+	if index >= 0:
+		parent.move_child(node, index)
+
+
+## Frees the per-dock scaffolding (spacers, holders) of the previous fill. Shared widgets are
+## always moved out first, so freeing these never destroys live buttons or panels.
+func _free_disposables() -> void:
+	for node in _disposables:
+		if is_instance_valid(node):
+			node.queue_free()
+	_disposables.clear()
+
+
+func _fill_side_dock() -> void:
+	_free_disposables()
+	for chip in _chip_panels:
+		_move(chip, _side_column)
+	var spacer := UIKit.spacer(false, true)
+	_disposables.append(spacer)
+	_move(spacer, _side_column, _chip_panels.size())
+	_move(_controls_row, _side_column)
+	# The cancel row is full-width here: the column is too narrow for speed+cancel+pause.
+	_move(_cancel_button, _side_column)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_disposables.append(grid)
+	var old_holder := _build_holder
+	_build_holder = grid
+	for id in _build_buttons.keys():
+		var button: BuildButton = _build_buttons[id]
+		_move(button, grid)
+		button.set_layout_mode(true, _compact)
+	if old_holder != null and old_holder != grid:
+		old_holder.queue_free()
+	_move(grid, _side_column)
+	_move(_ability_row, _side_column)
+	_move(_tower_panel, _side_column)
+	_refresh_tower_panel_layout(true)
+
+
+func _fill_bottom_dock() -> void:
+	_free_disposables()
+	for chip in _chip_panels:
+		_move(chip, _top_row)
+	var spacer := UIKit.spacer(true)
+	_disposables.append(spacer)
+	_move(spacer, _top_row, _chip_panels.size())
+	_move(_controls_row, _top_row)
+	# The row is wide enough here for the cancel button between speed and pause (the side
+	# dock gave it a dedicated row instead).
+	_move(_speed_button, _controls_row, 0)
+	_move(_cancel_button, _controls_row, 1)
+	_move(_pause_button, _controls_row, 2)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 8)
+	_disposables.append(row)
+	var old_holder := _build_holder
+	_build_holder = row
+	for id in _build_buttons.keys():
+		var button: BuildButton = _build_buttons[id]
+		_move(button, row)
+		button.set_layout_mode(false, _compact)
+	if old_holder != null and old_holder != row:
+		old_holder.queue_free()
+	_move(_build_holder, _bottom_slot, 0)
+	_move(_tower_panel, _bottom_slot, 1)
+	if not _compact:
+		var slot_spacer := UIKit.spacer(true)
+		_disposables.append(slot_spacer)
+		_move(slot_spacer, _bottom_slot, 2)
+		_move(_ability_row, _bottom_slot, 3)
+	else:
+		# On a phone the ability bar moves up beside the other always-visible controls: the
+		# bottom strip stays short so the board above it is as free as possible.
+		_move(_ability_row, _top_row)
+	_refresh_tower_panel_layout(false)
+
+
+func _refresh_tower_panel_layout(narrow: bool) -> void:
+	_tower_panel.set_narrow(narrow)
+	if _tower_panel.visible and _tower_panel.current_tower() != null:
+		_tower_panel.refresh(_tower_panel.current_tower(), _last_gold)
+	_update_slots()
+
+
+## Exactly one of build bar / tower inspector is visible; both are live in the active dock.
+func _update_slots() -> void:
+	var panel_open := _tower_panel.visible
+	_build_holder.visible = not panel_open
+	_tower_panel.visible = panel_open
+
+
+# --- Floats -----------------------------------------------------------------------------------------
+
+## Positions the transient cards relative to the active dock and the safe area: the wave
+## status card sits just above the bottom strip (or the bottom edge in side-dock mode), the
+## toast just below the top edge.
+func _relayout_floats() -> void:
+	if _status_wrapper == null:
+		return
+	_status_wrapper.offset_left = 12.0 + _insets.x
+	_status_wrapper.offset_right = -12.0 - _insets.z
+	_status_wrapper.offset_bottom = -(bottom_reserve() + FLOAT_GAP + _insets.w)
+	_status_wrapper.offset_top = _status_wrapper.offset_bottom
+	_toast.offset_top = EDGE + FLOAT_GAP + _insets.y
 
 
 # --- Populating --------------------------------------------------------------------------------------
 
 ## Builds one button per tower from the content database.
 func setup_towers(tower_ids: Array[String], gold: int) -> void:
-	for child in _build_row.get_children():
-		child.queue_free()
+	for id in _build_buttons.keys():
+		(_build_buttons[id] as BuildButton).queue_free()
 	_build_buttons.clear()
 	for tower_id in tower_ids:
 		var def := GameData.tower(tower_id)
@@ -220,8 +443,9 @@ func setup_towers(tower_ids: Array[String], gold: int) -> void:
 		var button := BuildButton.new()
 		button.setup(tower_id, def)
 		button.pressed.connect(func() -> void: build_selected.emit(tower_id))
-		_build_row.add_child(button)
+		_build_holder.add_child(button)
 		_build_buttons[tower_id] = button
+		button.set_layout_mode(_side_mode, _compact)
 	refresh_affordability(gold)
 
 
@@ -252,6 +476,7 @@ func set_lives(current: int, maximum: int) -> void:
 
 
 func set_gold(value: int) -> void:
+	_last_gold = value
 	_gold_label.text = str(value)
 	refresh_affordability(value)
 
@@ -325,32 +550,28 @@ func set_selected_tower(tower_id: String) -> void:
 		(_build_buttons[id] as BuildButton).set_selected(String(id) == tower_id)
 
 
-## While a tower is armed for placement the build bar is hidden so it does not cover the tiles
-## the player is trying to tap; it returns as soon as the tower is placed or the placement is
-## cancelled (cancel button / out-of-board tap).
+## While a tower is armed for placement the cancel control appears; the build bar itself stays
+## visible because it now lives in a reserved dock and never covers board tiles.
 func set_build_mode_active(active: bool) -> void:
 	_build_mode_active = active
 	_cancel_button.visible = active
-	if not active and not _tower_panel.visible:
-		_build_row.visible = true
 
 
 func show_tower_panel(tower: Tower, gold: int) -> void:
 	_build_mode_active = false
 	_cancel_button.visible = false
-	_build_row.visible = false
-	_tower_panel.visible = true
 	_tower_panel.refresh(tower, gold)
+	_update_slots()
 	set_selected_tower("")
 
 
 func hide_tower_panel() -> void:
 	_tower_panel.visible = false
-	if not _build_mode_active:
-		_build_row.visible = true
+	_update_slots()
 
 
 func update_tower_panel(tower: Tower, gold: int) -> void:
+	_last_gold = gold
 	if _tower_panel.visible:
 		_tower_panel.refresh(tower, gold)
 
