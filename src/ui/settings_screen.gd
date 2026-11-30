@@ -59,6 +59,13 @@ func _build() -> void:
 	# The panel is a fresh node on every (re)build, so connecting here cannot stack; it keeps the
 	# scroll content height in sync when the panel switches between one and two columns.
 	_panel.layout_changed.connect(_layout_panel)
+	# The scroll hands `_viewport` its real width during the container sort, which lands AFTER
+	# both the direct and the deferred `_layout_panel` calls below — and a screen already at its
+	# final window size never fires `resized` again, so without this hook the panel stayed at its
+	# 246 px minimum width hugging the left edge (the shipped v1.2.0 "vertical strip"). A Control
+	# resized from 0 to its real width is deterministic, unlike ordering assumptions. Each
+	# rebuild creates a fresh `_viewport`, so connecting here cannot stack.
+	_viewport.resized.connect(_layout_panel)
 
 	# Both connections must be made exactly once: `_rebuild` re-enters `_build`, and reconnecting
 	# there would stack callbacks on the same signal.

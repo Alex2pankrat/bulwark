@@ -302,14 +302,24 @@ func _apply_dock() -> void:
 func _apply_margins() -> void:
 	var width := SIDE_DOCK_WIDTH_COMPACT if _compact else SIDE_DOCK_WIDTH
 	var height := BOTTOM_DOCK_HEIGHT_COMPACT if _compact else BOTTOM_DOCK_HEIGHT
-	_side_dock.add_theme_constant_override("margin_left", int(EDGE + _insets.x))
-	_side_dock.add_theme_constant_override("margin_top", int(EDGE + _insets.y))
-	_side_dock.add_theme_constant_override("margin_right", int(width + EDGE + _insets.z))
-	_side_dock.add_theme_constant_override("margin_bottom", int(EDGE + _insets.w))
-	_bottom_dock.add_theme_constant_override("margin_left", int(EDGE + _insets.x))
-	_bottom_dock.add_theme_constant_override("margin_top", int(EDGE + _insets.y))
-	_bottom_dock.add_theme_constant_override("margin_right", int(EDGE + _insets.z))
-	_bottom_dock.add_theme_constant_override("margin_bottom", int(height + EDGE + _insets.w))
+	# Both docks must hug the edge their reserve is taken from: GameScreen frames the board
+	# into `size - side_reserve()/bottom_reserve()` measured from the right/bottom edge, so a
+	# dock drawn from the opposite corner would leave the column hovering over the board
+	# while the reserved strip sits empty (the shipped v1.2.0 look: status chips stretched
+	# across the whole left side of the screen on top of the map).
+	# Side dock: a fixed-width column on the RIGHT edge — margin_left pushes the content
+	# there; the MarginContainer itself is full-rect, so its content origin tracks resizes.
+	var side_left := size.x - _insets.z - EDGE - width
+	_side_dock.add_theme_constant_override("margin_left", int(maxf(side_left, 0.0)))
+	_side_dock.add_theme_constant_override("margin_right", int(_insets.z + EDGE))
+	_side_dock.add_theme_constant_override("margin_top", int(_insets.y + EDGE))
+	_side_dock.add_theme_constant_override("margin_bottom", int(_insets.w + EDGE))
+	# Bottom dock: a fixed-height strip on the BOTTOM edge.
+	var bottom_top := size.y - _insets.w - EDGE - height
+	_bottom_dock.add_theme_constant_override("margin_left", int(_insets.x + EDGE))
+	_bottom_dock.add_theme_constant_override("margin_right", int(_insets.z + EDGE))
+	_bottom_dock.add_theme_constant_override("margin_top", int(maxf(bottom_top, 0.0)))
+	_bottom_dock.add_theme_constant_override("margin_bottom", int(_insets.w + EDGE))
 
 
 ## Moves `node` under `parent` (at `index` if given) without freeing it, preserving state.
