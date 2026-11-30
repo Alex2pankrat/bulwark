@@ -157,10 +157,16 @@ jobs:
             local path="$1"
             local target="$2"
             if [ -f "$path" ]; then
-              gh api -X PUT "repos/${GITHUB_REPOSITORY}/contents/$target" \
-                -f message="chore(probe): $target [skip ci]" \
-                -f content="$(base64 -w0 "$path")" \
-                -f branch="$branch" > /dev/null \
+              # Updating an existing file through the contents API requires the file's current
+              # blob sha (the checkout is the head merge, so HEAD holds the branch's copy).
+              local sha
+              sha="$(git rev-parse -q --verify "HEAD:$target" || true)"
+              local args=(-X PUT "repos/${GITHUB_REPOSITORY}/contents/$target"
+                -f message="chore(probe): $target [skip ci]"
+                -f content="$(base64 -w0 "$path")"
+                -f branch="$branch")
+              if [ -n "$sha" ]; then args+=(-f sha="$sha"); fi
+              gh api "${args[@]}" > /dev/null \
                 && echo "uploaded $target" || echo "UPLOAD FAILED: $target"
             fi
           }
