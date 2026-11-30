@@ -16,23 +16,32 @@
 [probe 15] survived resize back
 [probe 16] settings(desktop): panel_size=(1000.0, 1751.0) columns(int)=2 aspect=1.778 viewport=(1293.474, 727.579)
 [probe 17] settings-chain(desktop): host_size=(1285.0, 1759.0) flags=3 min=(0.0, 1759.0) scroll_size=(1293.0, 665.0) offsets=(l=142 t=4 r=1142 b=1755)
-[probe 18] shot settings_desktop -> OK
-[probe 19] env phone-ish: window=(1200, 540) viewport=(1293.474, 727.579) dpi=95 compact=true aspect=2.222 ui_scale=0.99 stretch=0.750
-[probe 20] settings(phone-window): panel_size=(1000.0, 1751.0) columns(int)=2 aspect=2.222 viewport=(1293.474, 727.579)
-[probe 21] settings-chain(phone-window): host_size=(1285.0, 1759.0) flags=3 min=(0.0, 1759.0) scroll_size=(1293.0, 665.0) offsets=(l=142 t=4 r=1142 b=1755)
-[probe 22] shot settings_phone-window -> OK
-[probe 23] shot 04_settings_phone -> OK
-[probe 24] shot 05_game_phone -> OK
-[probe 25] hud phone: side_reserve=180 bottom_reserve=0
-[probe 26] shot 06_pause -> OK
-[probe 27] settings(embedded-overlay): panel_size=(880.0, 582.0) columns(int)=2 aspect=1.778 viewport=(1293.474, 727.579)
-[probe 28] settings-chain(embedded-overlay): host_size=(880.0, 582.0) flags=1 min=(512.0, 582.0) scroll_size=(880.0, 735.0) offsets=(l=0 t=0 r=880 b=582)
-[probe 29] shot settings_embedded-overlay -> OK
-[probe 30] shot 07_settings_embedded -> OK
-[probe 31] env ui_scale=1.75: window=(1280, 720) viewport=(731.4286, 411.4286) dpi=95 compact=false aspect=1.778 ui_scale=1.75 stretch=1.000
-[probe 32] settings(ui-scale-175): panel_size=(691.0, 1751.0) columns(int)=2 aspect=1.778 viewport=(731.4286, 411.4286)
-[probe 33] settings-chain(ui-scale-175): host_size=(723.0, 1759.0) flags=3 min=(0.0, 1759.0) scroll_size=(731.0, 349.0) offsets=(l=16 t=4 r=707 b=1755)
-[probe 34] shot settings_ui-scale-175 -> OK
-[probe 35] shot 08_settings_scale175 -> OK
-[probe 36] DONE all steps
-[probe 37] exit=0
+[probe 18] settings-body(desktop): body_min=(512.0, 582.0) body_size=(1000.0, 582.0) panel=(1000.0, 1751.0)
+[probe 19] shot settings_desktop -> OK
+[probe 20] env phone-ish: window=(1200, 540) viewport=(1293.474, 727.579) dpi=95 compact=true aspect=2.222 ui_scale=0.99 stretch=0.750
+[probe 21] settings(phone-window): panel_size=(1000.0, 1751.0) columns(int)=2 aspect=2.222 viewport=(1293.474, 727.579)
+[probe 22] settings-chain(phone-window): host_size=(1285.0, 1759.0) flags=3 min=(0.0, 1759.0) scroll_size=(1293.0, 665.0) offsets=(l=142 t=4 r=1142 b=1755)
+[probe 23] settings-body(phone-window): body_min=(512.0, 582.0) body_size=(1000.0, 582.0) panel=(1000.0, 1751.0)
+[probe 24] shot settings_phone-window -> OK
+[probe 25] shot 04_settings_phone -> OK
+[probe 26] shot 05_game_phone -> OK
+[probe 27] hud phone: side_reserve=180 bottom_reserve=0
+[probe 28] shot 06_pause -> OK
+[probe 29] settings(embedded-overlay): panel_size=(880.0, 582.0) columns(int)=2 aspect=1.778 viewport=(1293.474, 727.579)
+[probe 30] settings-chain(embedded-overlay): host_size=(880.0, 582.0) flags=1 min=(512.0, 582.0) scroll_size=(880.0, 735.0) offsets=(l=0 t=0 r=880 b=582)
+[probe 31] settings-body(embedded-overlay): body_min=(512.0, 582.0) body_size=(880.0, 582.0) panel=(880.0, 582.0)
+[probe 32] shot settings_embedded-overlay -> OK
+[probe 33] shot 07_settings_embedded -> OK
+[probe 34] env ui_scale=1.75: window=(1280, 720) viewport=(731.4286, 411.4286) dpi=95 compact=false aspect=1.778 ui_scale=1.75 stretch=1.000
+[probe 35] settings(ui-scale-175): panel_size=(691.0, 1751.0) columns(int)=2 aspect=1.778 viewport=(731.4286, 411.4286)
+[probe 36] settings-chain(ui-scale-175): host_size=(723.0, 1759.0) flags=3 min=(0.0, 1759.0) scroll_size=(731.0, 349.0) offsets=(l=16 t=4 r=707 b=1755)
+[probe 37] settings-body(ui-scale-175): body_min=(512.0, 582.0) body_size=(691.0, 582.0) panel=(691.0, 1751.0)
+[probe 38] shot settings_ui-scale-175 -> OK
+[probe 39] settled after 30 more frames
+[probe 40] settings(ui-scale-175-settled): panel_size=(691.0, 1751.0) columns(int)=2 aspect=1.778 viewport=(731.4286, 411.4286)
+[probe 41] settings-chain(ui-scale-175-settled): host_size=(723.0, 1759.0) flags=3 min=(0.0, 1759.0) scroll_size=(731.0, 349.0) offsets=(l=16 t=4 r=707 b=1755)
+[probe 42] settings-body(ui-scale-175-settled): body_min=(512.0, 582.0) body_size=(691.0, 582.0) panel=(691.0, 1751.0)
+[probe 43] shot settings_ui-scale-175-settled -> OK
+[probe 44] shot 08_settings_scale175 -> OK
+[probe 45] DONE all steps
+[probe 46] exit=0
