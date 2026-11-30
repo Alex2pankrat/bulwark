@@ -63,9 +63,19 @@ func _notification(what: int) -> void:
 
 func _load() -> void:
 	var data := _store.load_data()
-	settings = SettingsModel.new(data.get("settings", {}))
+	var loaded_settings: Dictionary = data.get("settings", {})
+	settings = SettingsModel.new(loaded_settings)
 	if not settings.get_value("tutorial_seen"):
 		settings.set_value("language", SettingsModel.system_language())
+	if not loaded_settings.has("ui_scale"):
+		# First run *or* an upgrade from a save that predates the setting: suggest the
+		# physically correct scale for this device instead of silently keeping 1.0 (which
+		# renders touch targets at ~half their intended size on high-density phones). An
+		# explicit player choice in the save is always respected.
+		var suggested := UIKit.suggested_ui_scale()
+		if absf(suggested - 1.0) > 0.01:
+			settings.set_value("ui_scale", suggested)
+			request_save()
 	progress = data.get("progress", SaveStore.empty_progress())
 	_achievements = Achievements.new(progress.get("achievements", []) as Array)
 	# Re-evaluate against the loaded profile: newly-met criteria unlock on load too.

@@ -88,6 +88,28 @@ static func touch_min() -> float:
 	return TOUCH_COMPACT.y if is_compact() else TOUCH.y
 
 
+## Physical-size-aware default for the player-facing interface scale (`ui_scale` setting).
+##
+## The whole UI is dimensioned on a 720p design basis, which matches ~96 dpi screens. A
+## phone stretches that basis by ~1.5x (2400x1080 fullscreen -> 1600x720 logical) but has
+## ~2.6x density, so every control renders at roughly *half* its intended physical size —
+## 44 px of UI is ~25 dp ≈ 4 mm, under the 9 mm a touch target is supposed to have. On
+## mobile the suggested scale brings one UI pixel back to ~1 dp (density / stretch); on
+## desktop the design basis is already physically correct, so the default stays 1.0.
+static func suggested_ui_scale() -> float:
+	if not (OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")):
+		return 1.0
+	var window := DisplayServer.window_get_size()
+	var dpi := DisplayServer.screen_get_dpi()
+	if window.x <= 0 or window.y <= 0 or dpi <= 0:
+		return 1.0
+	var stretch := minf(float(window.x) / 1280.0, float(window.y) / 720.0)
+	if stretch <= 0.0:
+		return 1.0
+	var density := float(dpi) / 160.0
+	return clampf(density / stretch, 1.0, 2.0)
+
+
 static func vbox(separation: int = 10) -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", separation)

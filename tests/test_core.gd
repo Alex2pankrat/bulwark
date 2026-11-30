@@ -321,7 +321,7 @@ func _test_settings() -> void:
 	model.set_value("difficulty", 99)
 	_eq(int(model.get_value("difficulty")), 2, "difficulty is clamped")
 	model.set_value("ui_scale", 9.0)
-	_near(float(model.get_value("ui_scale")), 1.4, "ui_scale is clamped high")
+	_near(float(model.get_value("ui_scale")), 2.0, "ui_scale is clamped high")
 	model.set_value("ui_scale", 0.1)
 	_near(float(model.get_value("ui_scale")), 0.75, "ui_scale is clamped low")
 	model.set_value("unknown_key", 1)

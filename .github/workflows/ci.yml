@@ -83,6 +83,8 @@ jobs:
     needs: tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -110,6 +112,39 @@ jobs:
           # real display, not the headless display server (which never resolves
           # RenderingServer.frame_post_draw and hangs). xvfb-run is preinstalled on ubuntu runners.
           xvfb-run -a "$GODOT_BIN" --path . res://tools/screenshot.tscn -- --out=/tmp/shots
+
+      - name: Run UI probe
+        run: |
+          mkdir -p /tmp/probe
+          # probe.gd drives the real player flow (menu -> Play through the input pipeline,
+          # settings, dock switch at phone size) on a real display and writes a report plus
+          # screenshots. The probe must never fail the job by itself — its report is the
+          # product, so the exit code is recorded, not asserted.
+          xvfb-run -a "$GODOT_BIN" --path . res://tools/probe.tscn -- --out=/tmp/probe \
+            > /tmp/probe/stdout.txt 2>&1 || echo "probe exit=$?" >> /tmp/probe/stdout.txt
+          tail -5 /tmp/probe/stdout.txt
+
+      - name: Commit probe artifacts to the branch
+        if: startsWith(github.ref, 'refs/heads/')
+        run: |
+          # The probe report and screenshots are committed back to the branch (never to
+          # main/tags) so the results are readable from a plain checkout — CI logs and
+          # artifacts are not always reachable from review tooling.
+          mkdir -p docs/probe
+          cp -f /tmp/probe/report.txt docs/probe/report.txt 2>/dev/null || true
+          cp -f /tmp/probe/stdout.txt docs/probe/stdout.txt 2>/dev/null || true
+          cp -f /tmp/probe/*.png docs/probe/ 2>/dev/null || true
+          if [ -d docs/probe ]; then
+            git config user.name "bulwark-ci"
+            git config user.email "ci@bulwark.local"
+            git add docs/probe
+            if git diff --cached --quiet; then
+              echo "no probe changes"
+            else
+              git commit -m "chore(probe): UI probe artifacts [skip ci]"
+              git push origin "HEAD:${GITHUB_REF_NAME}"
+            fi
+          fi
 
       - name: Upload screenshots
         uses: actions/upload-artifact@v4
@@ -647,8 +682,10 @@ jobs:
           mkdir -p release_files
           VERSION="${GITHUB_REF_NAME}"
           cp artifacts/bulwark-windows/bulwark.exe "release_files/bulwark-${VERSION}-windows-x86_64.exe"
-          cp artifacts/bulwark-linux/bulwark.x86_64 "release_files/bulwark-${VERSION}-linux-x86_64"
-          chmod +x "release_files/bulwark-${VERSION}-linux-x86_64"
+          # Godot's own Linux releases ship as `*.x86_64`, so the asset keeps a real file
+          # extension instead of a bare name.
+          cp artifacts/bulwark-linux/bulwark.x86_64 "release_files/bulwark-${VERSION}-linux-x86_64.x86_64"
+          chmod +x "release_files/bulwark-${VERSION}-linux-x86_64.x86_64"
           cp artifacts/bulwark-android/bulwark.apk "release_files/bulwark-${VERSION}-android.apk"
           (cd artifacts/bulwark-web && zip -qr "../../release_files/bulwark-${VERSION}-web.zip" .)
           cp artifacts/bulwark-windows-msi/bulwark-*-windows-x86_64.msi \
