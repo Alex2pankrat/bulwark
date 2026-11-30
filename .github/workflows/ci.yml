@@ -135,27 +135,34 @@ jobs:
 
       - name: Commit probe artifacts to the branch
         if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           # The probe report and screenshots are committed back to the branch (never to
           # main/tags) so the results are readable from a plain checkout — CI logs and
-          # artifacts are not always reachable from review tooling. On pull_request events
-          # GITHUB_REF_NAME is "<n>/merge", so the source branch comes from GITHUB_HEAD_REF.
-          mkdir -p docs/probe
-          cp -f /tmp/probe/report.txt docs/probe/report.txt 2>/dev/null || true
-          cp -f /tmp/probe/stdout.txt docs/probe/stdout.txt 2>/dev/null || true
-          cp -f /tmp/probe/*.png docs/probe/ 2>/dev/null || true
-          if [ -d docs/probe ]; then
-            git config user.name "bulwark-ci"
-            git config user.email "ci@bulwark.local"
-            git add docs/probe
-            if git diff --cached --quiet; then
-              echo "no probe changes"
-            else
-              git commit -m "chore(probe): UI probe artifacts [skip ci]"
-              branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
-              git push origin "HEAD:refs/heads/$branch"
+          # artifacts are not always reachable from review tooling. Uploads go through the
+          # repository-contents API (works for a merge-ref checkout without a git push),
+          # and a failed upload must never fail the job: the report is diagnostics, not a
+          # gate.
+          branch="${{ github.head_ref }}"
+          if [ -z "$branch" ]; then branch="$GITHUB_REF_NAME"; fi
+          put_file() {
+            local path="$1"
+            local target="$2"
+            if [ -f "$path" ]; then
+              gh api -X PUT "repos/${GITHUB_REPOSITORY}/contents/$target" \
+                -f message="chore(probe): $target [skip ci]" \
+                -f content="$(base64 -w0 "$path")" \
+                -f branch="$branch" > /dev/null \
+                && echo "uploaded $target" || echo "UPLOAD FAILED: $target"
             fi
-          fi
+          }
+          put_file /tmp/probe/report.txt "docs/probe/report.txt"
+          put_file /tmp/probe/stdout.txt "docs/probe/stdout.txt"
+          for png in /tmp/probe/*.png; do
+            put_file "$png" "docs/probe/$(basename "$png")"
+          done
+          exit 0
 
       - name: Upload screenshots
         uses: actions/upload-artifact@v4
