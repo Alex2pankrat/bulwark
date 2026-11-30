@@ -35,6 +35,13 @@ class Driver:
 
 	func _ready() -> void:
 		_run()
+		# Watchdog: if any step aborts the driver coroutine (a script error kills the async
+		# chain, so `_finish` would never run), quit anyway with whatever the report holds.
+		# Without this the engine idles forever and the CI job times out, losing the report.
+		get_tree().create_timer(90.0).timeout.connect(func() -> void:
+			_log("WATCHDOG fired - a step hung or aborted; dumping what ran")
+			_finish(2))
+
 
 	func _log(line: String) -> void:
 		_report.append("[probe %02d] %s" % [_step, line])
@@ -135,8 +142,12 @@ class Driver:
 		game.place_tower("cannon", Vector2i(4, 4))
 		game.select_tower_at(Vector2i(2, 1))
 		await _frames(6)
-		_log("hud: side_reserve=%.0f bottom_reserve=%.0f" % [_hud_of(game).side_reserve(),
-			_hud_of(game).bottom_reserve()])
+		var hud := _hud_of(game)
+		if hud != null:
+			_log("hud: side_reserve=%.0f bottom_reserve=%.0f" % [hud.side_reserve(),
+				hud.bottom_reserve()])
+		else:
+			_log("FAIL: HUD not found among the game children")
 		await _shot("03_game_desktop")
 
 		# --- 1. Settings screen (desktop size) ----------------------------------------------
@@ -161,8 +172,10 @@ class Driver:
 			game2.place_tower("pulse", Vector2i(2, 1))
 			await _frames(4)
 			await _shot("05_game_phone")
-			_log("hud phone: side_reserve=%.0f bottom_reserve=%.0f" % [
-				_hud_of(game2).side_reserve(), _hud_of(game2).bottom_reserve()])
+			var hud2 := _hud_of(game2)
+			if hud2 != null:
+				_log("hud phone: side_reserve=%.0f bottom_reserve=%.0f" % [hud2.side_reserve(),
+					hud2.bottom_reserve()])
 		else:
 			_log("FAIL: game at phone size did not boot")
 
