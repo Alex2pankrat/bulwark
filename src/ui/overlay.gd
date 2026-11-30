@@ -1,15 +1,25 @@
 class_name Overlay
 extends Control
-## Modal dialog used for pause and end-of-level results.
+## Modal dialog used for pause, end-of-level results and in-game settings.
 ##
 ## Runs with `PROCESS_MODE_ALWAYS` so it keeps working while the game tree is paused, which is
 ## what lets the pause menu exist without a second scene.
+##
+## Sizing rules (they exist because every one of them was once broken):
+##   * The card scrolls when its content is taller than the viewport — a landscape phone is
+##     ~360 base px tall and the results card (stars + 3 stat rows + 3 buttons) used to clip.
+##   * Buttons are in a flow container, so three 180 px buttons wrap instead of overflowing
+##     the card on narrow viewports.
+##   * `add_custom` embeds arbitrary content (e.g. the settings panel opened from pause), so
+##     the player can reach audio/accessibility options without losing the current run.
 
 signal dismissed()
 
 var _card: PanelContainer
+var _scroll: ScrollContainer
+var _column: VBoxContainer
 var _body: VBoxContainer
-var _buttons: HBoxContainer
+var _buttons: HFlowContainer
 var _title: Label
 var _subtitle: Label
 var _stars: HBoxContainer
@@ -43,30 +53,44 @@ func build(title: String, subtitle: String) -> void:
 	_card = UIKit.panel("OverlayPanel")
 	_card.custom_minimum_size = Vector2(420 if not _compact else 580, 0)
 	center.add_child(_card)
-	var column := UIKit.card_body(_card, 14)
-	column.custom_minimum_size.x = 380 if not _compact else 520
+
+	# Everything inside the card scrolls; the card itself never exceeds the viewport.
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_card.add_child(_scroll)
+
+	_column = UIKit.card_body(_card, 14)
+	_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Re-parent: card_body added the column to the card, but it must scroll inside _scroll.
+	_card.remove_child(_column)
+	_scroll.add_child(_column)
+	_column.custom_minimum_size.x = 380 if not _compact else 520
 
 	_title = UIKit.label(title, "TitleLabel")
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if _compact:
 		_title.add_theme_font_size_override("font_size", 30)
-	column.add_child(_title)
+	_column.add_child(_title)
 	_subtitle = UIKit.wrapped(subtitle, "SmallLabel", 360 if not _compact else 500)
 	_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if _compact:
 		_subtitle.add_theme_font_size_override("font_size", 16)
-	column.add_child(_subtitle)
+	_column.add_child(_subtitle)
 
 	_stars = UIKit.hbox(6)
 	_stars.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_child(_stars)
+	_column.add_child(_stars)
 
 	_body = UIKit.vbox(6)
-	column.add_child(_body)
+	_column.add_child(_body)
 
-	_buttons = UIKit.hbox(10)
-	_buttons.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_child(_buttons)
+	# Flow (not HBox): on narrow viewports the buttons wrap to a second line instead of
+	# pushing past the card edge and getting clipped.
+	_buttons = HFlowContainer.new()
+	_buttons.alignment = FlowContainer.ALIGNMENT_CENTER
+	_column.add_child(_buttons)
 
 	# Animate in unless the player asked for less motion.
 	if not bool(App.get_setting("reduce_motion")):
@@ -76,10 +100,29 @@ func build(title: String, subtitle: String) -> void:
 		tween.tween_property(_card, "scale", Vector2.ONE, 0.16).set_ease(Tween.EASE_OUT)
 	modulate = Color(1, 1, 1, 0)
 	create_tween().tween_property(self, "modulate", Color.WHITE, 0.14)
+	resized.connect(_fit_to_viewport)
+	_fit_to_viewport.call_deferred()
+
+
+## Caps the card at the viewport height (the scroll area absorbs the rest). Without this cap
+## a tall card in a short landscape viewport is simply cut off, with no way to reach the
+## buttons at the bottom.
+func _fit_to_viewport() -> void:
+	if _column == null:
+		return
+	var max_height := maxf(180.0, get_viewport_rect().size.y - 24.0)
+	var content_height := _column.get_combined_minimum_size().y
+	_scroll.custom_minimum_size.y = clampf(content_height, 0.0, max_height)
 
 
 func set_subtitle(text: String) -> void:
 	_subtitle.text = text
+
+
+## Adds arbitrary content (e.g. an embedded SettingsPanel) inside the scrolling card.
+func add_custom(control: Control) -> void:
+	_body.add_child(control)
+	_fit_to_viewport.call_deferred()
 
 
 func add_button(text: String, variation: String, callback: Callable) -> Button:
@@ -91,6 +134,7 @@ func add_button(text: String, variation: String, callback: Callable) -> Button:
 	if _compact:
 		button.add_theme_font_size_override("font_size", 17)
 	_buttons.add_child(button)
+	_fit_to_viewport.call_deferred()
 	return button
 
 
@@ -99,15 +143,17 @@ func add_row(icon_name: String, label_text: String, value_text: String,
 	var row := UIKit.hbox(8)
 	row.add_child(Glyph.of(icon_name, 16 if not _compact else 20, color))
 	var label := UIKit.label(label_text, "SmallLabel")
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if _compact:
 		label.add_theme_font_size_override("font_size", 16)
 	row.add_child(label)
-	row.add_child(UIKit.spacer(true))
 	var value := UIKit.label(value_text, "HeadingLabel")
 	if _compact:
 		value.add_theme_font_size_override("font_size", 20)
 	row.add_child(value)
 	_body.add_child(row)
+	_fit_to_viewport.call_deferred()
 
 
 ## Three outline slots; `count` of them filled based on the run result.

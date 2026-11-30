@@ -21,7 +21,10 @@ const LINE := Color("39434c")        ## Hairlines and separators.
 # --- Text -----------------------------------------------------------------------------------
 const TEXT := Color("eef2f5")
 const TEXT_MUTED := Color("93a1ab")
-const TEXT_DIM := Color("6b7883")
+## WCAG 2.1 AA (1.4.3) needs 4.5:1 for normal-size text. On the panel surface (#1e2429) this
+## value measures ~4.9:1 and on the app background ~5.5:1; the previous value (#6b7883) was
+## ~3.9:1, which failed for the 12-13px captions that use it.
+const TEXT_DIM := Color("84929c")
 
 # --- Accents --------------------------------------------------------------------------------
 const ACCENT := Color("2ec4b6")      ## Interaction: highlights, selected, focus.

@@ -2,14 +2,22 @@ class_name TowerPanel
 extends PanelContainer
 ## The selected-tower inspector: stats, upgrade, targeting priority, modules and sell.
 ##
-## Replaces the build bar in the same slot instead of floating over the board, so on a phone
-## nothing covers the tiles the player is looking at.
+## Lives in the HUD's reserved dock — it never floats over the board, so on a phone nothing
+## covers the tiles the player is looking at. Two shapes from one code path:
+##   * **Wide** (bottom dock): the compact single-line layout.
+##   * **Narrow** (side column, < 260 px): stats and the "next upgrade" preview wrap, and the
+##     three actions stack vertically into full-width touch targets — a 3-across button row
+##     cannot fit a 204 px column without dropping below the 44 px tap floor.
+## `set_narrow` rebuilds the content when the dock changes; refresh data is kept, so the
+## switch is invisible apart from the shape.
 
 signal upgrade_pressed()
 signal sell_pressed()
 signal targeting_pressed()
 signal module_pressed(module_id: String)
 signal closed()
+
+const NARROW_MAX_WIDTH := 260.0
 
 var _sprite: TextureRect
 var _name: Label
@@ -21,16 +29,27 @@ var _next: Label
 var _upgrade_button: Button
 var _sell_button: Button
 var _target_button: Button
-var _module_row: HBoxContainer
+var _module_row: Container
 var _module_title: Label
 var _tower: Tower
 var _compact := false
+var _narrow := false
+var _gold := 0
 
 
 func _ready() -> void:
 	theme_type_variation = "HudPanel"
 	_compact = UIKit.is_compact()
 	_build()
+
+
+## Switches between the wide (bottom dock) and narrow (side column) shape.
+func set_narrow(narrow: bool) -> void:
+	if narrow == _narrow:
+		return
+	_narrow = narrow
+	if is_node_ready():
+		_rebuild()
 
 
 func _build() -> void:
@@ -52,30 +71,36 @@ func _build() -> void:
 
 	var name_box := VBoxContainer.new()
 	name_box.add_theme_constant_override("separation", 0)
+	name_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(name_box)
 	_name = UIKit.label("", "HeadingLabel")
+	_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name_box.add_child(_name)
 	_level_pips = HBoxContainer.new()
 	_level_pips.add_theme_constant_override("separation", 4)
 	name_box.add_child(_level_pips)
 
-	header.add_child(UIKit.spacer(true))
-	_dps = UIKit.label("", "NumberLabel")
-	header.add_child(_dps)
-
-	var close := UIKit.icon_button("close", Palette.TEXT_MUTED, func() -> void: closed.emit(), 34)
+	var close := UIKit.icon_button("close", Palette.TEXT_MUTED, func() -> void: closed.emit(),
+		40 if not _narrow else 44)
 	header.add_child(close)
 
 	# --- stats line ---------------------------------------------------------------------------
+	_dps = UIKit.label("", "NumberLabel")
+	_dps.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if not _narrow \
+		else HORIZONTAL_ALIGNMENT_LEFT
+	root.add_child(_dps)
 	_stats = UIKit.label("", "SmallLabel")
+	_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(_stats)
 	_next = UIKit.label("", "TinyLabel")
+	_next.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(_next)
 	_tags = UIKit.label("", "TinyLabel")
+	_tags.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(_tags)
 
 	# --- actions ------------------------------------------------------------------------------
-	var actions := HBoxContainer.new()
+	var actions := HBoxContainer.new() if not _narrow else VBoxContainer.new()
 	actions.add_theme_constant_override("separation", 8)
 	root.add_child(actions)
 
@@ -94,9 +119,16 @@ func _build() -> void:
 	# --- modules ------------------------------------------------------------------------------
 	_module_title = UIKit.label("", "TinyLabel")
 	root.add_child(_module_title)
-	_module_row = HBoxContainer.new()
-	_module_row.add_theme_constant_override("separation", 8)
-	root.add_child(_module_row)
+	if _narrow:
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation", 8)
+		root.add_child(column)
+		_module_row = column
+	else:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		root.add_child(row)
+		_module_row = row
 	if _compact:
 		_name.add_theme_font_size_override("font_size", 22)
 		_stats.add_theme_font_size_override("font_size", 16)
@@ -105,8 +137,18 @@ func _build() -> void:
 		_dps.add_theme_font_size_override("font_size", 20)
 
 
+func _rebuild() -> void:
+	for child in get_children():
+		remove_child(child)
+		child.free()
+	_build()
+	if _tower != null and is_instance_valid(_tower):
+		refresh(_tower, _gold)
+
+
 func refresh(tower: Tower, gold: int) -> void:
 	_tower = tower
+	_gold = gold
 	var stats := tower.stats
 	var def := tower.def
 	_sprite.texture = load("res://assets/sprites/towers/%s.png" % String(def.get("sprite", "")))

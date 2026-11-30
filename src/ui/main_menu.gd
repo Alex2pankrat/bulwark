@@ -54,9 +54,16 @@ func _build() -> void:
 
 	var version := UIKit.label("v%s · CC0 art · MIT code" % str(ProjectSettings.get_setting(
 		"application/config/version", "1.0.0")), "TinyLabel")
-	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	version.position += Vector2(-18, -14)
+	# Anchored to the screen corner, but inset by the safe area: on phones the bottom-right
+	# corner is exactly where the camera cutout / gesture bar lives.
+	var insets := UIKit.safe_insets(self)
+	version.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	version.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	version.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	version.offset_left = -(18.0 + insets.z)
+	version.offset_top = -(14.0 + insets.w)
+	version.offset_right = -(18.0 + insets.z)
+	version.offset_bottom = -(14.0 + insets.w)
 	add_child(version)
 
 	UIKit.focus_first(column)

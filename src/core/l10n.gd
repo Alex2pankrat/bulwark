@@ -142,6 +142,8 @@ const EN := {
 	"settings.master": "Master",
 	"settings.music": "Music",
 	"settings.sfx": "Effects",
+	"settings.display": "Display",
+	"settings.ui_scale": "Interface scale",
 	"settings.gameplay": "Gameplay",
 	"settings.difficulty": "Difficulty",
 	"settings.accessibility": "Accessibility",

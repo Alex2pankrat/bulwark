@@ -53,7 +53,7 @@ API of `GameScreen` and reacts to signals.
 | `core/damage.gd` | 71 | Armour, resistances, min-damage floor, splash falloff, chain falloff, mark bonus |
 | `core/wave_plan.gd` | 81 | Turns a level's wave list into spawn events + gold rewards; expansion preview; **endless mode generator** |
 | `core/save_store.gd` | 150 | Versioned `user://` save with atomic write, backup recovery, migration, **export/import** |
-| `core/settings_model.gd` | 77 | Defaults, clamping and validation for the settings dictionary |
+| `core/settings_model.gd` | 82 | Defaults, clamping and validation for the settings dictionary (incl. `ui_scale`) |
 | `core/l10n.gd` | 305 | EN string table (the `.po` msgid source) + `Translation`-backed `tf()`/`translate()` |
 | `core/achievements.gd` | 165 | Defined achievements + passive snapshot evaluator; unlocks persisted in the save |
 | `core/perf_overlay.gd` | 95 | Optional debug CanvasLayer: live FPS, frame time, draw calls and objects |
@@ -67,9 +67,9 @@ API of `GameScreen` and reacts to signals.
 | `game/abilities.gd` | 104 | Airstrike + overclock: targeting cursor, cooldown timers, effects |
 | `game/fx.gd` | 180 | **One node** for all transient effects, drawn in a single pass, no per-hit node churn |
 | `ui/theme_factory.gd` | 205 | Builds the whole visual identity as a `Theme` in code (cached, invalidated on exit) |
-| `ui/ui_kit.gd` | 176 | Shared builders: cards, chips, buttons, stat rows — keeps the screens declarative |
-| `ui/hud.gd` | 360 | Top/bottom bars, status card, wave preview, speed and pause (endless shows bare wave #) |
-| `ui/tower_panel.gd` | 214 | Inspect/upgrade/module/sell panel, shows the *next* level's delta before purchase |
+| `ui/ui_kit.gd` | 256 | Shared builders: cards, chips, buttons, stat rows, plus the adaptive-layout primitives (compact detection, viewport aspect, safe-area insets) |
+| `ui/hud.gd` | 615 | Docked in-level HUD (side column on wide viewports, bottom bar on squarer ones), floating status card, wave preview, speed and pause |
+| `ui/tower_panel.gd` | 264 | Inspect/upgrade/module/sell panel in two shapes (wide bottom-dock card, narrow side-dock stack), shows the *next* level's delta before purchase |
 | `ui/tutorial_banner.gd` | 80 | Dismissible onboarding tip card shown above the board during the first run |
 | `ui/achievements_screen.gd` | 90 | Achievements gallery: progress header + one card per achievement (locked/unlocked) |
 
@@ -137,15 +137,36 @@ when the player returns after meeting them.
 
 - **Compatibility (GLES3) renderer** on every target: one shader/feature set to verify, and it
   is the renderer that behaves best on cheap Android GPUs. No 2D MSAA (mobile), no post FX.
-- Reference resolution **1280×720**, stretch `canvas_items` + `keep`: the board keeps its aspect
-  at any window size, ultrawide desktop or 19.5:9 phone, and nothing is ever squashed. The
-  window is `sensor landscape`, so a phone can be held either way up.
+- Reference resolution **1280×720**, stretch `canvas_items` + `expand`: the base viewport grows
+  in the wider dimension instead of letterboxing, so a 19.5:9 phone uses its whole screen (the
+  old `keep` aspect burned ~25% of a phone's width on black bars) and every aspect ratio gets
+  the same rule set. The window is `sensor landscape`, so a phone can be held either way up.
+- **UI scale is a player setting** (`ui_scale`, 75–140%), wired to
+  `Window.content_scale_factor` — the engine-documented way to let players correct the
+  automatically determined scale. One fixed pixel size cannot be right on both a 4K monitor
+  and a 5" phone.
 - Tower Defense tiles are 64 px but the board cell is 64 px at reference scale, so sprites are
   never upscaled.
 - Audio: three buses (`Master → Music`, `Master → SFX`) with an `AudioStreamPlayer` pool — no
   node creation on every shot. All streams are preloaded and imported with Vorbis settings
   appropriate for mobile.
 - The game requests **no** runtime permissions and makes **no** network calls.
+
+## Adaptive UI rules
+
+Every UI decision below is tied to a measurable constraint, not to taste:
+
+| Rule | Value | Why |
+|---|---|---|
+| Touch target floor | 44 px (48 px compact controls) | Apple HIG 44pt / Material 48dp ≈ 9 mm fingertip; WCAG 2.2 AA target size |
+| Compact mode | mobile screens with < 8" diagonal (by DPI), else window < 900×560 | phone-class devices get enlarged rows; tablets keep the desktop layout |
+| HUD dock | side column when viewport aspect ≥ 1.4, bottom bar below | on 16:9+ height is the scarce dimension, so a ~212 px column costs the board less than a ~150 px bottom bar; on 4:3 tablets the trade-off flips (a side column would eat 20% of the width) |
+| Board framing | computed from `HUD.side_reserve()`/`bottom_reserve()` + safe-area insets | the board is never covered by persistent controls; on 1280×720 it renders at ~1.10× of design size (the old fixed 78+172 px margins squeezed it to ~0.73×) |
+| Settings columns | two when panel ≥ 700 px wide, or ≥ 620 px on landscape-shaped viewports | a landscape phone is ~360 base px tall; one column means the whole screen is scrollbar |
+| Overlay cards | scroll inside the viewport; buttons in a flow container | the results card (stars + rows + buttons) does not fit a 360 px landscape viewport without a scroll cap, and three buttons overflow a narrow card |
+| Text contrast | `TEXT_DIM` ≥ 4.5:1 on surfaces | WCAG 2.1 AA (1.4.3) for the 13 px captions that use it |
+| Safe area | applied by `Screen` *and* by the in-game HUD/board | the game scene is not a `Screen`; without its own insets, notch and gesture bar overlap HUD chips |
+
 
 ## Testing strategy
 

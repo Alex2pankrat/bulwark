@@ -31,7 +31,12 @@ window/size/viewport_width=1280
 window/size/viewport_height=720
 window/size/resizable=true
 window/stretch/mode="canvas_items"
-window/stretch/aspect="keep"
+; "expand" instead of "keep": every aspect ratio uses the whole screen instead of letterboxing.
+; On a 19.5:9 phone "keep" wasted ~25% of the width on black bars, which is the main reason the
+; board and the HUD felt small on mobile. With "expand" the base viewport is 1280x720 and grows
+; in the wider dimension, so the HUD layout and the board framing are computed from the real
+; aspect (see UIKit.viewport_aspect / HUD dock selection).
+window/stretch/aspect="expand"
 ; Landscape: the board is 14x10 tiles, which needs width. "sensor landscape" lets the player
 ; hold the phone either way up.
 window/handheld/orientation=4

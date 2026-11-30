@@ -7,22 +7,80 @@ extends RefCounted
 ## of lines gets its own widget class instead (Glyph, ValueSlider, ToggleSwitch, TowerButton…).
 
 ## Minimum finger target on a phone, scaled by the UI stretch factor.
+## Rationale: Apple HIG recommends >= 44x44pt and Material Design >= 48x48dp (~9 mm) per
+## touch target; a mouse pointer needs far less, so the enlarged floor applies only where
+## fingers are the input (mobile / small touch-first windows).
 const TOUCH := Vector2(48, 48)
 ## Enlarged finger target used on phones and small windows, where the layout is compact and
 ## the larger sizes stay comfortably tappable without dominating the screen.
 const TOUCH_COMPACT := Vector2(58, 58)
+## The HUD docks to the side of the screen when the viewport is wider than this aspect and
+## docks to the bottom when it is narrower. Geometry behind the number: on a 16:9+ viewport
+## height is the scarce dimension, so a horizontal bottom bar costs the board more area than
+## a side column (a 176-220 px column beats a ~170 px tall bottom bar at aspect >= ~1.4);
+## on squarer viewports (4:3 tablets, portrait-ish windows) the trade-off flips.
+const DOCK_SIDE_ASPECT := 1.4
 
 
 ## True when the UI should use the enlarged phone layout: mobile builds, or a window too small
 ## for the desktop insets. One source of truth shared by the game screen and every widget.
 static func is_compact() -> bool:
-	if OS.has_feature("mobile"):
+	if OS.has_feature("mobile") or OS.has_feature("web_mobile"):
+		# Phones get the enlarged layout, tablets keep the desktop one — decided by the
+		# screen's physical diagonal, not the pixel count (a 1080p phone and a 1080p desktop
+		# window are very different devices). < 8" diagonal = phone-sized.
+		var window := DisplayServer.window_get_size()
+		var dpi := DisplayServer.screen_get_dpi()
+		if dpi > 0 and window.x > 0 and window.y > 0:
+			var diag_inches := sqrt(pow(float(window.x) / float(dpi), 2.0)
+				+ pow(float(window.y) / float(dpi), 2.0))
+			return diag_inches < 8.0
+		# No usable DPI reading (older emulators, some web views): stay on the safe side.
 		return true
-	var window := DisplayServer.window_get_size()
-	if window.x <= 0.0 or window.y <= 0.0:
+	var window_size := DisplayServer.window_get_size()
+	if window_size.x <= 0.0 or window_size.y <= 0.0:
 		# Headless or not-yet-created window: treat as compact so touch sizes stay safe.
 		return true
-	return window.x < 900.0 or window.y < 560.0
+	return window_size.x < 900.0 or window_size.y < 560.0
+
+
+## Aspect ratio of the *rendered* viewport. Under the "expand" stretch aspect the base
+## viewport always matches the window's aspect, so the window ratio is exact here and
+## independent of UI scale or resolution.
+static func viewport_aspect() -> float:
+	var window := DisplayServer.window_get_size()
+	if window.x <= 0 or window.y <= 0:
+		return 16.0 / 9.0
+	return float(window.x) / float(window.y)
+
+
+## Which dock the in-level HUD should use: a side column on wide viewports, a bottom bar on
+## squarer ones (see DOCK_SIDE_ASPECT for the geometry).
+static func docks_to_side() -> bool:
+	return viewport_aspect() >= DOCK_SIDE_ASPECT
+
+
+## Safe-area insets (notches, rounded corners, gesture bars) as (left, top, right, bottom)
+## converted into this control's viewport coordinates. Shared by the full-screen Screen base
+## and the in-level HUD, which is not a Screen and would otherwise ignore the notch entirely.
+static func safe_insets(for_control: Control) -> Vector4:
+	var window_size := Vector2(DisplayServer.window_get_size())
+	if window_size.x <= 0.0 or window_size.y <= 0.0:
+		return Vector4.ZERO
+	var safe := Rect2(DisplayServer.get_display_safe_area())
+	if safe.size.x <= 0.0 or safe.size.y <= 0.0:
+		return Vector4.ZERO
+	var window := Rect2(Vector2.ZERO, window_size)
+	var inner := safe.intersection(window)
+	if inner.size.x <= 0.0 or inner.size.y <= 0.0:
+		return Vector4.ZERO
+	var viewport_size := for_control.get_viewport_rect().size
+	var scale := Vector2(viewport_size.x / window_size.x, viewport_size.y / window_size.y)
+	return Vector4(
+		maxf(inner.position.x * scale.x, 0.0),
+		maxf(inner.position.y * scale.y, 0.0),
+		maxf((window_size.x - inner.end.x) * scale.x, 0.0),
+		maxf((window_size.y - inner.end.y) * scale.y, 0.0))
 
 
 ## Minimum control height for the current screen (buttons, chips, ...).
@@ -120,6 +178,8 @@ static func separator() -> HSeparator:
 
 
 ## Horizontal row of mutually exclusive chips (styling only — call `wire_chips` to react).
+## 44 px minimum height: the WCAG 2.2 AA floor (2.5.8) is 24 px, Apple HIG 44 pt — a chip is a
+## primary selector on touch devices, so it gets the full 44 even with a mouse attached.
 static func chip_row(options: Array[Dictionary], selected: int) -> HBoxContainer:
 	var row := hbox(6)
 	for i in range(options.size()):
@@ -127,7 +187,7 @@ static func chip_row(options: Array[Dictionary], selected: int) -> HBoxContainer
 		var chip := button(String(option.get("label", "")),
 			"ChipSelected" if i == selected else "ChipButton")
 		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		chip.custom_minimum_size.y = 38
+		chip.custom_minimum_size.y = 44
 		row.add_child(chip)
 	return row
 

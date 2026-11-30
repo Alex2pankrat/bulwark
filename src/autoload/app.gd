@@ -112,6 +112,7 @@ func _apply_all_settings() -> void:
 		float(settings.get_value("master_volume")),
 		float(settings.get_value("music_volume")),
 		float(settings.get_value("sfx_volume")))
+	_apply_one("ui_scale")
 	for key in settings.data.keys():
 		settings_changed.emit(String(key), settings.get_value(String(key)))
 	if _perf_overlay != null:
@@ -127,6 +128,14 @@ func _apply_one(key: String) -> void:
 				float(settings.get_value("master_volume")),
 				float(settings.get_value("music_volume")),
 				float(settings.get_value("sfx_volume")))
+		"ui_scale":
+			# Player-facing interface size, on top of the automatic stretch scale (the Godot
+			# docs expose exactly this property for "adjust the automatically determined scale
+			# to your liking"). A fixed pixel UI is always wrong somewhere: too small on a
+			# 4K monitor or a big tablet, cramped on a small laptop window — this lets the
+			# player correct it instead of us guessing one value for every device.
+			if get_tree() != null and get_tree().root != null:
+				get_tree().root.content_scale_factor = float(settings.get_value("ui_scale"))
 		"perf_overlay":
 			if _perf_overlay != null:
 				_perf_overlay.set_enabled(bool(settings.get_value("perf_overlay")))
