@@ -273,11 +273,11 @@ class Driver:
 		var host := panel.get_parent() as Control
 		if host != null:
 			var sc := host.get_parent() as Control
-			_log("settings-chain(%s): host_size=%s host_flags=%d host_min=%s | scroll_size=%s" +
-				" | panel_offsets=(l=%.0f t=%.0f r=%.0f b=%.0f)" % [tag, host.size,
+			var chain := "host_size=%s flags=%d min=%s scroll_size=%s offsets=(l=%.0f t=%.0f r=%.0f b=%.0f)"
+			_log("settings-chain(%s): %s" % [tag, chain % [host.size,
 				int(host.size_flags_horizontal), host.get_combined_minimum_size(),
 				sc.size if sc != null else Vector2.ZERO,
-				panel.offset_left, panel.offset_top, panel.offset_right, panel.offset_bottom])
+				panel.offset_left, panel.offset_top, panel.offset_right, panel.offset_bottom]])
 		await _shot("settings_%s" % tag)
 
 	func _finish(code: int) -> void:

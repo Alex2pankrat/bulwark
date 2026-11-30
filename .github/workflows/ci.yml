@@ -116,13 +116,6 @@ jobs:
       - name: Run UI probe
         run: |
           mkdir -p /tmp/probe
-          # Static compile check first: gdparse/gdlint are syntax-only, while GDScript type
-          # errors (wrong argument types, unknown members) only surface when the engine
-          # compiles the script. A compile failure must be visible in the committed
-          # stdout.txt, not burn a 15-minute xvfb hang to discover.
-          "$GODOT_BIN" --headless --path . --check-only --script res://tools/probe.gd \
-            >> /tmp/probe/stdout.txt 2>&1 \
-            || echo "[check-only FAILED - probe.gd does not compile]" >> /tmp/probe/stdout.txt
           # probe.gd drives the real player flow (menu -> Play through the input pipeline,
           # settings, dock switch at phone size) on a real display and writes a report plus
           # screenshots. The probe must never fail the job by itself — its report is the
@@ -138,7 +131,12 @@ jobs:
           fi
           kill "$watchdog_pid" 2>/dev/null || true
           echo "[probe step done]" >> /tmp/probe/stdout.txt
-          tail -5 /tmp/probe/stdout.txt
+          # Script errors (compile failures, runtime member access errors) are the real
+          # signal in this stdout — surface them in the step log instead of leaving them
+          # buried under audio-driver noise.
+          echo "--- SCRIPT ERROR lines: $(grep -c 'SCRIPT ERROR' /tmp/probe/stdout.txt || true)"
+          grep -m 5 -A 2 'SCRIPT ERROR' /tmp/probe/stdout.txt || echo "none"
+          tail -3 /tmp/probe/stdout.txt
 
       - name: Commit probe artifacts to the branch
         if: always()

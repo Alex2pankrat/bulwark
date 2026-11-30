@@ -100,7 +100,11 @@ func _build() -> void:
 	root.add_child(_tags)
 
 	# --- actions ------------------------------------------------------------------------------
-	var actions := HBoxContainer.new() if not _narrow else VBoxContainer.new()
+	# Explicit `Container` type: the ternary mixes HBox and VBox, and inferring the type from
+	# it makes the variable Variant — GDScript's inference-on-Variant warning is a hard error
+	# at load time in exported builds, which took hud.gd and game_screen.gd down with this
+	# script's compile failure (the player-reported crash on entering a level).
+	var actions: Container = HBoxContainer.new() if not _narrow else VBoxContainer.new()
 	actions.add_theme_constant_override("separation", 8)
 	root.add_child(actions)
 

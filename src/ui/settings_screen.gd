@@ -107,7 +107,10 @@ func _layout_panel() -> void:
 		return
 	var max_width := PANEL_MAX_WIDTH_COMPACT if UIKit.is_compact() else PANEL_MAX_WIDTH
 	var width := mini(max_width, maxf(420.0, track - 32.0))
-	var height := maxf(_panel.min_size.y, 200.0)
+	# get_combined_minimum_size(), NOT `min_size`: Control has no such property, and reading it
+	# threw on every call, so this method never reached the offset writes and the panel stayed
+	# at its untouched 246 px minimum (the reported vertical strip).
+	var height := maxf(_panel.get_combined_minimum_size().y, 200.0)
 	var x := maxf(8.0, (track - width) * 0.5)
 	_panel.offset_left = x
 	_panel.offset_top = 4.0

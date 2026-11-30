@@ -269,7 +269,10 @@ func bottom_reserve() -> float:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_RESIZED and is_node_ready():
+	# `_side_dock != null`: the anchors preset inside _ready() itself fires NOTIFICATION_RESIZED
+	# before _build() has created the docks — observed as "null value" script errors on boot in
+	# CI; the container sort re-fires resize after _build, so skipping here loses nothing.
+	if what == NOTIFICATION_RESIZED and is_node_ready() and _side_dock != null:
 		var side := UIKit.docks_to_side()
 		_insets = UIKit.safe_insets(self)
 		if side != _side_mode:
@@ -300,6 +303,8 @@ func _apply_dock() -> void:
 
 
 func _apply_margins() -> void:
+	if _side_dock == null or _bottom_dock == null:
+		return
 	var width := SIDE_DOCK_WIDTH_COMPACT if _compact else SIDE_DOCK_WIDTH
 	var height := BOTTOM_DOCK_HEIGHT_COMPACT if _compact else BOTTOM_DOCK_HEIGHT
 	# Both docks must hug the edge their reserve is taken from: GameScreen frames the board
