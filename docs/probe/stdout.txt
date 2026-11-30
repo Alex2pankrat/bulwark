@@ -1,4 +1,11 @@
 Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+SCRIPT ERROR: Compile Error: Identifier not found: App
+          at: GDScript::reload (res://tools/probe.gd:75)
+ERROR: Failed to load script "res://tools/probe.gd" with error "Compilation failed".
+   at: load (modules/gdscript/gdscript_resource_format.cpp:46)
+[check-only FAILED - probe.gd does not compile]
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
 WARNING: Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver.
      at: set_use_vsync (platform/linuxbsd/x11/gl_manager_x11.cpp:372)
 OpenGL API 4.5 (Core Profile) Mesa 26.0.8-1ubuntu0.3 - Compatibility - Using Device: Mesa - llvmpipe (LLVM 21.1.8, 256 bits)
@@ -17,10 +24,114 @@ ERROR: Condition "status < 0" is true. Returning: ERR_CANT_OPEN
 WARNING: All audio drivers failed, falling back to the dummy driver.
      at: initialize (servers/audio/audio_server.cpp:258)
 
-SCRIPT ERROR: Parse Error: Invalid argument for "safe_insets()" function: argument 1 should be "Control" but is "Driver".
-          at: GDScript::reload (res://tools/probe.gd:88)
-ERROR: Failed to load script "res://tools/probe.gd" with error "Parse error".
+SCRIPT ERROR: Parse Error: The variable type is being inferred from a Variant value, so it will be typed as Variant. (Warning treated as error.)
+          at: GDScript::reload (res://src/ui/tower_panel.gd:103)
+SCRIPT ERROR: Compile Error: Failed to compile depended scripts.
+          at: GDScript::reload (res://src/ui/hud.gd:0)
+SCRIPT ERROR: Compile Error: Failed to compile depended scripts.
+          at: GDScript::reload (res://src/game/game_screen.gd:0)
+SCRIPT ERROR: Compile Error: Failed to compile depended scripts.
+          at: GDScript::reload (res://tools/probe.gd:0)
+ERROR: Failed to load script "res://tools/probe.gd" with error "Compilation failed".
    at: load (modules/gdscript/gdscript_resource_format.cpp:46)
-probe exit=143
-[os-watchdog fired: the main loop hung and was killed]
+SCRIPT ERROR: Cannot call method 'add_theme_constant_override' on a null value.
+          at: HUD._apply_margins (res://src/ui/hud.gd:313)
+          GDScript backtrace (most recent call first):
+              [0] _apply_margins (res://src/ui/hud.gd:313)
+              [1] _notification (res://src/ui/hud.gd:278)
+              [2] _ready (res://src/ui/hud.gd:96)
+              [3] _build_hud (res://src/game/game_screen.gd:151)
+              [4] _ready (res://src/game/game_screen.gd:83)
+SCRIPT ERROR: Cannot call method 'add_theme_constant_override' on a null value.
+          at: HUD._apply_margins (res://src/ui/hud.gd:313)
+          GDScript backtrace (most recent call first):
+              [0] _apply_margins (res://src/ui/hud.gd:313)
+              [1] _notification (res://src/ui/hud.gd:278)
+              [2] _ready (res://src/ui/hud.gd:96)
+              [3] _build_hud (res://src/game/game_screen.gd:151)
+              [4] _ready (res://src/game/game_screen.gd:83)
+SCRIPT ERROR: Invalid call. Nonexistent function 'new' in base 'GDScript'.
+          at: HUD._build_widgets (res://src/ui/hud.gd:166)
+          GDScript backtrace (most recent call first):
+              [0] _build_widgets (res://src/ui/hud.gd:166)
+              [1] _build (res://src/ui/hud.gd:129)
+              [2] _ready (res://src/ui/hud.gd:99)
+              [3] _build_hud (res://src/game/game_screen.gd:151)
+              [4] _ready (res://src/game/game_screen.gd:83)
+SCRIPT ERROR: Cannot call method 'get_parent' on a null value.
+          at: HUD._move (res://src/ui/hud.gd:327)
+          GDScript backtrace (most recent call first):
+              [0] _move (res://src/ui/hud.gd:327)
+              [1] _fill_side_dock (res://src/ui/hud.gd:370)
+              [2] _apply_dock (res://src/ui/hud.gd:293)
+              [3] _ready (res://src/ui/hud.gd:100)
+              [4] _build_hud (res://src/game/game_screen.gd:151)
+              [5] _ready (res://src/game/game_screen.gd:83)
+SCRIPT ERROR: Invalid call. Nonexistent function 'set_narrow' in base 'Nil'.
+          at: HUD._refresh_tower_panel_layout (res://src/ui/hud.gd:414)
+          GDScript backtrace (most recent call first):
+              [0] _refresh_tower_panel_layout (res://src/ui/hud.gd:414)
+              [1] _fill_side_dock (res://src/ui/hud.gd:371)
+              [2] _apply_dock (res://src/ui/hud.gd:293)
+              [3] _ready (res://src/ui/hud.gd:100)
+              [4] _build_hud (res://src/game/game_screen.gd:151)
+              [5] _ready (res://src/game/game_screen.gd:83)
+SCRIPT ERROR: Invalid call. Nonexistent function 'refresh' in base 'Nil'.
+          at: HUD.show_tower_panel (res://src/ui/hud.gd:573)
+          GDScript backtrace (most recent call first):
+              [0] show_tower_panel (res://src/ui/hud.gd:573)
+              [1] _select_tower (res://src/game/game_screen.gd:476)
+              [2] select_tower_at (res://src/game/game_screen.gd:448)
+              [3] _run (res://tools/probe.gd:152)
+              [4] _frames (res://tools/probe.gd:62)
+SCRIPT ERROR: Invalid access to property or key 'min_size' on a base object of type 'VBoxContainer (SettingsPanel)'.
+          at: _layout_panel (res://src/ui/settings_screen.gd:94)
+          GDScript backtrace (most recent call first):
+              [0] _layout_panel (res://src/ui/settings_screen.gd:94)
+SCRIPT ERROR: Cannot call method 'add_theme_constant_override' on a null value.
+          at: HUD._apply_margins (res://src/ui/hud.gd:313)
+          GDScript backtrace (most recent call first):
+              [0] _apply_margins (res://src/ui/hud.gd:313)
+              [1] _notification (res://src/ui/hud.gd:278)
+              [2] _ready (res://src/ui/hud.gd:96)
+              [3] _build_hud (res://src/game/game_screen.gd:151)
+              [4] _ready (res://src/game/game_screen.gd:83)
+SCRIPT ERROR: Cannot call method 'add_theme_constant_override' on a null value.
+          at: HUD._apply_margins (res://src/ui/hud.gd:313)
+          GDScript backtrace (most recent call first):
+              [0] _apply_margins (res://src/ui/hud.gd:313)
+              [1] _notification (res://src/ui/hud.gd:278)
+              [2] _ready (res://src/ui/hud.gd:96)
+              [3] _build_hud (res://src/game/game_screen.gd:151)
+              [4] _ready (res://src/game/game_screen.gd:83)
+SCRIPT ERROR: Invalid call. Nonexistent function 'new' in base 'GDScript'.
+          at: HUD._build_widgets (res://src/ui/hud.gd:166)
+          GDScript backtrace (most recent call first):
+              [0] _build_widgets (res://src/ui/hud.gd:166)
+              [1] _build (res://src/ui/hud.gd:129)
+              [2] _ready (res://src/ui/hud.gd:99)
+              [3] _build_hud (res://src/game/game_screen.gd:151)
+              [4] _ready (res://src/game/game_screen.gd:83)
+SCRIPT ERROR: Cannot call method 'get_parent' on a null value.
+          at: HUD._move (res://src/ui/hud.gd:327)
+          GDScript backtrace (most recent call first):
+              [0] _move (res://src/ui/hud.gd:327)
+              [1] _fill_side_dock (res://src/ui/hud.gd:370)
+              [2] _apply_dock (res://src/ui/hud.gd:293)
+              [3] _ready (res://src/ui/hud.gd:100)
+              [4] _build_hud (res://src/game/game_screen.gd:151)
+              [5] _ready (res://src/game/game_screen.gd:83)
+SCRIPT ERROR: Invalid call. Nonexistent function 'set_narrow' in base 'Nil'.
+          at: HUD._refresh_tower_panel_layout (res://src/ui/hud.gd:414)
+          GDScript backtrace (most recent call first):
+              [0] _refresh_tower_panel_layout (res://src/ui/hud.gd:414)
+              [1] _fill_side_dock (res://src/ui/hud.gd:371)
+              [2] _apply_dock (res://src/ui/hud.gd:293)
+              [3] _ready (res://src/ui/hud.gd:100)
+              [4] _build_hud (res://src/game/game_screen.gd:151)
+              [5] _ready (res://src/game/game_screen.gd:83)
+SCRIPT ERROR: Invalid access to property or key 'min_size' on a base object of type 'VBoxContainer (SettingsPanel)'.
+          at: _layout_panel (res://src/ui/settings_screen.gd:94)
+          GDScript backtrace (most recent call first):
+              [0] _layout_panel (res://src/ui/settings_screen.gd:94)
 [probe step done]
