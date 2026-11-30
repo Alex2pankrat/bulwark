@@ -85,17 +85,31 @@ SCRIPT ERROR: Invalid call. Nonexistent function 'refresh' in base 'Nil'.
               [3] _run (res://tools/probe.gd:152)
               [4] _frames (res://tools/probe.gd:62)
 SCRIPT ERROR: Invalid access to property or key 'min_size' on a base object of type 'VBoxContainer (SettingsPanel)'.
-          at: _layout_panel (res://src/ui/settings_screen.gd:98)
+          at: _layout_panel (res://src/ui/settings_screen.gd:110)
           GDScript backtrace (most recent call first):
-              [0] _layout_panel (res://src/ui/settings_screen.gd:98)
+              [0] _layout_panel (res://src/ui/settings_screen.gd:110)
 SCRIPT ERROR: Invalid access to property or key 'min_size' on a base object of type 'VBoxContainer (SettingsPanel)'.
-          at: _layout_panel (res://src/ui/settings_screen.gd:98)
+          at: _layout_panel (res://src/ui/settings_screen.gd:110)
           GDScript backtrace (most recent call first):
-              [0] _layout_panel (res://src/ui/settings_screen.gd:98)
+              [0] _layout_panel (res://src/ui/settings_screen.gd:110)
 SCRIPT ERROR: Invalid access to property or key 'min_size' on a base object of type 'VBoxContainer (SettingsPanel)'.
-          at: _layout_panel (res://src/ui/settings_screen.gd:98)
+          at: _layout_panel (res://src/ui/settings_screen.gd:110)
           GDScript backtrace (most recent call first):
-              [0] _layout_panel (res://src/ui/settings_screen.gd:98)
+              [0] _layout_panel (res://src/ui/settings_screen.gd:110)
+SCRIPT ERROR: Invalid access to property or key 'min_size' on a base object of type 'VBoxContainer (SettingsPanel)'.
+          at: _layout_panel (res://src/ui/settings_screen.gd:110)
+          GDScript backtrace (most recent call first):
+              [0] _layout_panel (res://src/ui/settings_screen.gd:110)
+ERROR: String formatting error: a number is required.
+   at: validated_evaluate (core/variant/variant_op.h:770)
+   GDScript backtrace (most recent call first):
+       [0] _log_settings (res://tools/probe.gd:276)
+       [1] _run (res://tools/probe.gd:178)
+ERROR: String formatting error: a number is required.
+   at: validated_evaluate (core/variant/variant_op.h:770)
+   GDScript backtrace (most recent call first):
+       [0] _log_settings (res://tools/probe.gd:276)
+       [1] _run (res://tools/probe.gd:185)
 SCRIPT ERROR: Cannot call method 'add_theme_constant_override' on a null value.
           at: HUD._apply_margins (res://src/ui/hud.gd:313)
           GDScript backtrace (most recent call first):
@@ -138,30 +152,48 @@ SCRIPT ERROR: Invalid call. Nonexistent function 'set_narrow' in base 'Nil'.
               [3] _ready (res://src/ui/hud.gd:100)
               [4] _build_hud (res://src/game/game_screen.gd:151)
               [5] _ready (res://src/game/game_screen.gd:83)
+ERROR: String formatting error: a number is required.
+   at: validated_evaluate (core/variant/variant_op.h:770)
+   GDScript backtrace (most recent call first):
+       [0] _log_settings (res://tools/probe.gd:276)
+       [1] _run (res://tools/probe.gd:216)
 SCRIPT ERROR: Invalid access to property or key 'min_size' on a base object of type 'VBoxContainer (SettingsPanel)'.
-          at: _layout_panel (res://src/ui/settings_screen.gd:98)
+          at: _layout_panel (res://src/ui/settings_screen.gd:110)
           GDScript backtrace (most recent call first):
-              [0] _layout_panel (res://src/ui/settings_screen.gd:98)
+              [0] _layout_panel (res://src/ui/settings_screen.gd:110)
 SCRIPT ERROR: Invalid access to property or key 'min_size' on a base object of type 'VBoxContainer (SettingsPanel)'.
-          at: _layout_panel (res://src/ui/settings_screen.gd:98)
+          at: _layout_panel (res://src/ui/settings_screen.gd:110)
           GDScript backtrace (most recent call first):
-              [0] _layout_panel (res://src/ui/settings_screen.gd:98)
+              [0] _layout_panel (res://src/ui/settings_screen.gd:110)
 SCRIPT ERROR: Invalid access to property or key 'min_size' on a base object of type 'VBoxContainer (SettingsPanel)'.
-          at: _layout_panel (res://src/ui/settings_screen.gd:98)
+          at: _layout_panel (res://src/ui/settings_screen.gd:110)
           GDScript backtrace (most recent call first):
-              [0] _layout_panel (res://src/ui/settings_screen.gd:98)
+              [0] _layout_panel (res://src/ui/settings_screen.gd:110)
 SCRIPT ERROR: Invalid access to property or key 'min_size' on a base object of type 'VBoxContainer (SettingsPanel)'.
-          at: _layout_panel (res://src/ui/settings_screen.gd:98)
+          at: _layout_panel (res://src/ui/settings_screen.gd:110)
           GDScript backtrace (most recent call first):
-              [0] _layout_panel (res://src/ui/settings_screen.gd:98)
+              [0] _layout_panel (res://src/ui/settings_screen.gd:110)
+ERROR: String formatting error: a number is required.
+   at: validated_evaluate (core/variant/variant_op.h:770)
+   GDScript backtrace (most recent call first):
+       [0] _log_settings (res://tools/probe.gd:276)
+       [1] _run (res://tools/probe.gd:227)
+SCRIPT ERROR: Invalid access to property or key 'min_size' on a base object of type 'VBoxContainer (SettingsPanel)'.
+          at: _layout_panel (res://src/ui/settings_screen.gd:110)
+          GDScript backtrace (most recent call first):
+              [0] _layout_panel (res://src/ui/settings_screen.gd:110)
               [1] _apply_one (res://src/autoload/app.gd:148)
               [2] set_setting (res://src/autoload/app.gd:108)
               [3] _run (res://tools/probe.gd:230)
               [4] _shot (res://tools/probe.gd:68)
 SCRIPT ERROR: Invalid access to property or key 'min_size' on a base object of type 'VBoxContainer (SettingsPanel)'.
-          at: _layout_panel (res://src/ui/settings_screen.gd:98)
+          at: _layout_panel (res://src/ui/settings_screen.gd:110)
           GDScript backtrace (most recent call first):
-              [0] _layout_panel (res://src/ui/settings_screen.gd:98)
+              [0] _layout_panel (res://src/ui/settings_screen.gd:110)
+SCRIPT ERROR: Invalid access to property or key 'min_size' on a base object of type 'VBoxContainer (SettingsPanel)'.
+          at: _layout_panel (res://src/ui/settings_screen.gd:110)
+          GDScript backtrace (most recent call first):
+              [0] _layout_panel (res://src/ui/settings_screen.gd:110)
 WARNING: 4 ObjectDB instances were leaked at exit (run with `--verbose` for details).
    at: cleanup (core/object/object.cpp:2536)
 ERROR: 2 resources still in use at exit (run with --verbose for details).
