@@ -225,6 +225,12 @@ class Driver:
 		await get_tree().create_timer(0.3).timeout
 		_log("env ui_scale=1.75: %s" % _env_line())
 		await _log_settings("ui-scale-175")
+		# A scale change re-lays the whole window out; the immediate shot above may catch a
+		# transitional frame, so take a settled one after the tree stops moving.
+		await _frames(30)
+		await get_tree().create_timer(0.4).timeout
+		_log("settled after 30 more frames")
+		await _log_settings("ui-scale-175-settled")
 		await _shot("08_settings_scale175")
 
 		App.set_setting("ui_scale", 1.0)
@@ -278,6 +284,10 @@ class Driver:
 				int(host.size_flags_horizontal), host.get_combined_minimum_size(),
 				sc.size if sc != null else Vector2.ZERO,
 				panel.offset_left, panel.offset_top, panel.offset_right, panel.offset_bottom]])
+		var body := panel.get("_body") as Control
+		if body != null:
+			_log("settings-body(%s): body_min=%s body_size=%s panel=%s" % [tag,
+				body.get_combined_minimum_size(), body.size, panel.size])
 		await _shot("settings_%s" % tag)
 
 	func _finish(code: int) -> void:
