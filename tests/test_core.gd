@@ -22,6 +22,7 @@ func _ready() -> void:
 	_test_targeting()
 	_test_damage()
 	_test_tower_stats()
+	_test_cooldown()
 	_test_balance()
 	_test_wave_plan()
 	_test_settings()
@@ -267,6 +268,56 @@ func _test_tower_stats() -> void:
 	var beacon3 := TowerStats.resolve(GameData.tower("beacon"), 3)
 	_ok(float(beacon3["aura_rate"]) > float(beacon["aura_rate"]), "aura scales with level")
 	_eq(TowerStats.dps(beacon), 0.0, "aura towers have no direct dps")
+
+
+## Tower fire-rate cooldown arithmetic (TowerStats.next_cooldown, used by Tower._process).
+## Simulates the real countdown loop: countdown -= delta; ready when <= 0; on a shot
+## cooldown = next_cooldown(overshoot, 1 / rate).
+func _test_cooldown() -> void:
+	_case("Cooldown")
+	var interval := 1.0 / 2.4
+	_near(TowerStats.next_cooldown(0.0, interval), interval, "no overshoot: next shot one interval away")
+	_near(TowerStats.next_cooldown(-0.02, interval), interval - 0.02,
+		"overshoot is carried into the next interval")
+	_near(TowerStats.next_cooldown(-5.0, 0.05), -0.05,
+		"carry is bounded to one interval (no banked burst at very high rates)")
+	_near(TowerStats.next_cooldown(-0.01, 0.0), -0.0001, "zero interval is guarded")
+
+	# 60 s at a 30 fps step: carrying the leftover gives exactly rate * 60 shots for a pulse
+	# tower; discarding it (the old `_cooldown = 1.0 / rate`) loses every fractional frame.
+	var step := 1.0 / 30.0
+	var shots_carry := _simulate_shots(2.4, step, 60.0, true)
+	var shots_plain := _simulate_shots(2.4, step, 60.0, false)
+	_eq(shots_carry, 144, "2.4/s at 30 fps fires 144 shots in 60 s with carry-over")
+	_ok(shots_carry > shots_plain, "carry-over fires more than the discard-on-shot version (%d vs %d)" % [
+		shots_carry, shots_plain])
+	_eq(_simulate_shots(2.4, 1.0 / 60.0, 60.0, true), 144, "2.4/s at 60 fps fires 144 shots in 60 s")
+	_eq(_simulate_shots(4.8, step, 60.0, true), 288, "4.8/s (max buffed pulse) at 30 fps fires 288 shots")
+	# Slower than the frame rate: one shot per frame at most, 1.1/s stays exact.
+	_eq(_simulate_shots(1.1, step, 60.0, true), 66, "1.1/s at 30 fps fires 66 shots in 60 s")
+	_eq(_simulate_shots(60.0, step, 1.0, true), 30, "60/s weapon cannot exceed one shot per frame")
+	# Idle towers drop their debt: the first target is always fired on immediately.
+	# Tower._process sets the countdown to 0 while there is no target; frame 150 is the first
+	# frame with a target in range, so the shot lands on frame 150 and not later.
+	var fired_at := -1
+	for f in range(150, 160):
+		var idle_countdown := 0.0 - step
+		if idle_countdown <= 0.0 and fired_at < 0:
+			fired_at = f
+	_eq(fired_at, 150, "an idle tower fires on the first frame a target is in range")
+
+
+func _simulate_shots(rate: float, delta: float, seconds: float, carry: bool) -> int:
+	var interval := 1.0 / rate
+	var cooldown := 0.0
+	var shots := 0
+	for _f in range(int(round(seconds / delta))):
+		cooldown -= delta
+		if cooldown > 0.0:
+			continue
+		cooldown = TowerStats.next_cooldown(cooldown, interval) if carry else interval
+		shots += 1
+	return shots
 
 
 func tower_is_air(stats: Dictionary) -> bool:

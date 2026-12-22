@@ -130,14 +130,19 @@ func _process(delta: float) -> void:
 	var rate := float(stats.get("fire_rate", 0.0)) * rate_mult
 	if rate <= 0.0:
 		return
+	# Countdown runs on the real frame delta: `_cooldown` may go slightly negative (the
+	# overshoot past zero) and that overshoot is carried into the next interval below, so the
+	# average fire rate equals `rate` exactly instead of dropping to one shot per whole frame.
 	_cooldown -= delta
 	if _cooldown > 0.0:
 		return
 	var target := Targeting.acquire(world.get_enemies(), global_position, range_px(),
 		targeting_mode, bool(stats.get("targets_air", true)), bool(stats.get("targets_ground", true)))
 	if target == null:
+		# An idle tower is simply ready: no countdown debt is banked while it waits.
+		_cooldown = 0.0
 		return
-	_cooldown = 1.0 / rate
+	_cooldown = TowerStats.next_cooldown(_cooldown, 1.0 / rate)
 	_fire_at(target)
 
 

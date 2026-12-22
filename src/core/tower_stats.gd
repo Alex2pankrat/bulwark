@@ -125,6 +125,18 @@ static func invested(def: Dictionary, level: int, module: String) -> int:
 	return total
 
 
+## Next shot cooldown after a shot fired on a frame whose countdown reached `overshoot`
+## (<= 0: how far past zero the countdown went). The overshoot is carried into the next
+## interval instead of discarded, so the average fire rate is exactly `1 / interval` at any
+## frame rate; without the carry every shot waits for the next whole frame (2.4/s became
+## 2.31/s at 30 fps, and 4.8/s became 4.30/s). The result is clamped to `-interval` (the
+## countdown may be at most one interval in debt): when the frame rate is slower than the
+## fire rate, a tower fires at most once per frame and never banks a burst for later.
+static func next_cooldown(overshoot: float, interval: float) -> float:
+	var safe_interval := maxf(interval, 0.0001)
+	return clampf(overshoot + safe_interval, -safe_interval, safe_interval)
+
+
 ## Damage per second, useful for UI and for balance tests. Auras report 0.
 static func dps(stats: Dictionary) -> float:
 	if String(stats.get("kind", "")) == "aura":
