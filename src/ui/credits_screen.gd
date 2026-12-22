@@ -22,7 +22,7 @@ func _build() -> void:
 	var header := UIKit.hbox(12)
 	header.add_child(UIKit.icon_button("back", Palette.TEXT, func() -> void:
 		Audio.play_sfx("ui_back", -6.0)
-		App.pop_scene(), 44 if not compact else 52))
+		App.pop_scene(), 48 if not compact else 52))
 	header.add_child(UIKit.label(Loc.t("credits.title"), "TitleLabel"))
 	column.add_child(header)
 

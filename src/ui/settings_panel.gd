@@ -87,35 +87,57 @@ func _layout_sections() -> void:
 		_save_section(),
 		_licence_section(),
 	]
-	if _columns >= 2 and sections.size() >= 2:
-		var half: int = int((sections.size() + 1) / 2.0)
-		var left := UIKit.vbox(20)
+	var cards: Array[Control] = []
+	for section in sections:
+		cards.append(_card(section))
+	if _columns >= 2 and cards.size() >= 2:
+		var half: int = int((cards.size() + 1) / 2.0)
+		var left := UIKit.vbox(16)
 		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var right := UIKit.vbox(20)
+		var right := UIKit.vbox(16)
 		right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		for i in range(sections.size()):
-			(left if i < half else right).add_child(sections[i])
-		var row := UIKit.hbox(24)
+		for i in range(cards.size()):
+			(left if i < half else right).add_child(cards[i])
+		var row := UIKit.hbox(16)
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		row.add_child(left)
 		row.add_child(right)
 		_body.add_child(row)
 	else:
-		var stack := UIKit.vbox(20)
+		var stack := UIKit.vbox(16)
 		stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		for section in sections:
-			stack.add_child(section)
+		stack.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		for card in cards:
+			stack.add_child(card)
 		_body.add_child(stack)
+
+
+## Wraps one section's rows in a raised card so groups read as objects on the screen.
+func _card(section: Control) -> PanelContainer:
+	var card := UIKit.panel("SettingsCard")
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_child(section)
+	return card
 
 
 # --- Sections ------------------------------------------------------------------------------------
 
-## Section heading; larger on compact screens to match the enlarged rows.
-func _heading(text: String) -> Label:
+## Section heading: accent tick + title, larger on compact screens to match the enlarged rows.
+func _heading(text: String) -> Control:
+	var row := UIKit.hbox(10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bar := ColorRect.new()
+	bar.color = Palette.ACCENT
+	bar.custom_minimum_size = Vector2(3, 16)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(bar)
 	var label := UIKit.label(text, "HeadingLabel")
-	if _compact:
-		label.add_theme_font_size_override("font_size", 22)
-	return label
+	label.add_theme_font_size_override("font_size", 22 if _compact else 19)
+	row.add_child(label)
+	return row
 
 
 func _audio_section() -> VBoxContainer:

@@ -7,7 +7,8 @@ extends Node2D
 ## top, which keeps redraw triggers narrow: hovering a tile never redraws an enemy.
 
 const PROP_DIR := "res://assets/sprites/props/"
-const FRAME := 10.0
+const FRAME := 12.0
+const TILE_GAP := 1.0
 
 var grid: BuildGrid
 var level: Dictionary = {}
@@ -103,25 +104,39 @@ func _draw() -> void:
 func _draw_frame() -> void:
 	var box := StyleBoxFlat.new()
 	box.bg_color = Palette.BOARD_BG
-	box.set_corner_radius_all(18)
-	box.shadow_color = Palette.with_alpha(Color.BLACK, 0.35)
-	box.shadow_size = 18
+	box.set_corner_radius_all(22)
+	box.set_border_width_all(1)
+	box.border_color = Palette.with_alpha(Palette.LINE_HI, 0.55)
+	box.shadow_color = Palette.with_alpha(Color.BLACK, 0.45)
+	box.shadow_size = 24
+	box.shadow_offset = Vector2(0, 6)
+	box.anti_aliasing = true
 	draw_style_box(box, Rect2(Vector2(-FRAME, -FRAME), grid.board_size() + Vector2(FRAME, FRAME) * 2.0))
 
 
 func _draw_cells() -> void:
 	var cs := grid.cell_size
+	var board := Rect2(Vector2.ZERO, grid.board_size())
+	# Warm grout under every tile: each tile is inset by 1 px, so the gaps between tiles form
+	# the grid as a low-contrast seam instead of dark drawn outlines. Turning the grid off
+	# removes both the seam and its 1 px inset, and tiles read as one continuous lawn.
+	if show_grid:
+		draw_rect(board, Palette.TILE_GROUT)
 	for y in range(grid.rows):
 		for x in range(grid.cols):
 			var cell := Vector2i(x, y)
-			var rect := Rect2(Vector2(x, y) * cs, Vector2(cs, cs))
+			var full := Rect2(Vector2(x, y) * cs, Vector2(cs, cs))
+			var rect := full.grow(-TILE_GAP) if show_grid else full
+			var light_tile := (x + y) % 2 == 0
 			match grid.kind_at(cell):
 				BuildGrid.CellKind.BUILDABLE:
-					draw_rect(rect, Palette.CELL_BUILDABLE)
-					if show_grid:
-						draw_rect(rect.grow(-0.5), Palette.CELL_BUILDABLE_LINE, false, 1.0)
+					draw_rect(rect, Palette.CELL_BUILDABLE if light_tile 						else Palette.CELL_BUILDABLE_ALT)
+					if show_grid and light_tile:
+						# A 1 px top highlight on half the tiles gives the lawn a little depth.
+						draw_rect(Rect2(rect.position, Vector2(rect.size.x, 1.0)),
+							Palette.with_alpha(Color.WHITE, 0.30))
 				BuildGrid.CellKind.BLOCKED:
-					draw_rect(rect, Palette.CELL_BLOCKED)
+					draw_rect(rect, Palette.CELL_BLOCKED if light_tile else Palette.CELL_BLOCKED_TILE)
 				BuildGrid.CellKind.PATH:
 					draw_rect(rect, Palette.CELL_PATH)
 
@@ -129,15 +144,21 @@ func _draw_cells() -> void:
 func _draw_road() -> void:
 	if ground_path == null or ground_path.points.size() < 2:
 		return
-	draw_polyline(ground_path.points, Palette.CELL_PATH_LINE, 26.0, true)
+	var cs := grid.cell_size
+	# Darker shoulder + lit centre band: the lane reads as one continuous road laid over the
+	# tile seams, with the slate tiles still visible along its edges.
+	draw_polyline(ground_path.points, Palette.with_alpha(Palette.CELL_PATH_LINE, 0.9), cs * 0.80, true)
+	draw_polyline(ground_path.points, Palette.CELL_PATH_HI, cs * 0.38, true)
 	# Dashed centre line: reads as a road, not a river.
-	var dash_step := 18.0
+	var dash_step := cs * 0.34
 	var total := ground_path.total_length
-	var d := 8.0
-	while d < total - 8.0:
+	var cap := cs * 0.16
+	var dash := maxf(2.0, cs * 0.048)
+	var d := cap
+	while d < total - cap:
 		var a := ground_path.position_at(d)
-		var b := ground_path.position_at(minf(d + dash_step * 0.55, total))
-		draw_line(a, b, Palette.with_alpha(Palette.CELL_BUILDABLE, 0.35), 2.0, true)
+		var b := ground_path.position_at(minf(d + dash_step * 0.52, total))
+		draw_line(a, b, Palette.with_alpha(Palette.PATH_CENTER, 0.62), dash, true)
 		d += dash_step
 
 
@@ -148,7 +169,9 @@ func _draw_scenery() -> void:
 		var center := grid.center_of(cell)
 		var texture: Texture2D = _props.get(prop, null)
 		if texture != null:
-			var tex_size := texture.get_size() * (cs * 0.86 / 64.0)
+			# Soft contact shadow so trees and rocks sit on the grass instead of floating.
+			draw_circle(center + Vector2(0, cs * 0.20), cs * 0.23, Palette.with_alpha(Palette.BG_DEEP, 0.20))
+			var tex_size := texture.get_size() * (cs * 0.84 / 64.0)
 			draw_texture_rect(texture, Rect2(center - tex_size * 0.5, tex_size), false)
 		else:
 			draw_circle(center, cs * 0.22, Palette.with_alpha(Palette.BG, 0.25))
@@ -157,15 +180,22 @@ func _draw_scenery() -> void:
 func _draw_endpoints() -> void:
 	if ground_path == null or ground_path.points.size() < 2:
 		return
+	var cs := grid.cell_size
+	# Spawn gate: coral disc with an ink core and a short shadow tick in the travel direction.
 	var start := ground_path.points[0]
 	var start_dir := ground_path.direction_at(0.0)
-	draw_circle(start, 13.0, Palette.with_alpha(Palette.DANGER, 0.9))
-	draw_line(start - start_dir * 22.0, start, Palette.with_alpha(Palette.DANGER, 0.5), 5.0, true)
+	draw_line(start - start_dir * cs * 0.42, start - start_dir * cs * 0.2,
+		Palette.with_alpha(Palette.DANGER, 0.55), cs * 0.07, true)
+	draw_circle(start, cs * 0.19, Palette.BOARD_BG)
+	draw_circle(start, cs * 0.16, Palette.DANGER)
+	draw_circle(start, cs * 0.06, Palette.BOARD_BG)
 
+	# Goal gate: accent ripple with a solid core — the one place on the board that is teal.
 	var finish := ground_path.points[ground_path.points.size() - 1]
-	draw_circle(finish, 18.0, Palette.with_alpha(Palette.ACCENT, 0.18))
-	draw_arc(finish, 18.0, 0, TAU, 32, Palette.ACCENT, 3.0, true)
-	draw_arc(finish, 9.0, 0, TAU, 24, Palette.with_alpha(Palette.ACCENT, 0.7), 2.0, true)
+	draw_circle(finish, cs * 0.32, Palette.with_alpha(Palette.ACCENT, 0.16))
+	draw_arc(finish, cs * 0.30, 0, TAU, 44, Palette.ACCENT, 3.0, true)
+	draw_arc(finish, cs * 0.15, 0, TAU, 30, Palette.with_alpha(Palette.ACCENT, 0.85), 2.0, true)
+	draw_circle(finish, cs * 0.055, Palette.ACCENT)
 
 
 func _draw_hover() -> void:
@@ -176,17 +206,18 @@ func _draw_hover() -> void:
 	var color := Palette.ACCENT if _hover_valid else Palette.DANGER
 	var box := StyleBoxFlat.new()
 	box.bg_color = Palette.with_alpha(color, 0.16)
-	box.set_corner_radius_all(8)
+	box.set_corner_radius_all(10)
 	box.set_border_width_all(2)
 	box.border_color = Palette.with_alpha(color, 0.95)
-	draw_style_box(box, Rect2(grid.world_of(_hover_cell) + Vector2(2, 2), Vector2(cs - 4, cs - 4)))
+	box.anti_aliasing = true
+	draw_style_box(box, Rect2(grid.world_of(_hover_cell) + Vector2(3, 3), Vector2(cs - 6, cs - 6)))
 	if _hover_valid and _hover_range > 0.0:
 		draw_circle(_hover_origin, _hover_range, Palette.with_alpha(color, 0.06))
-		draw_arc(_hover_origin, _hover_range, 0, TAU, 64, Palette.with_alpha(color, 0.45), 1.5, true)
+		draw_arc(_hover_origin, _hover_range, 0, TAU, 72, Palette.with_alpha(color, 0.45), 1.5, true)
 		if _ghost_texture != null:
 			var ghost_size := Vector2(cs * 0.82, cs * 0.82)
 			draw_texture_rect(_ghost_texture, Rect2(center - ghost_size * 0.5, ghost_size), false,
-				Palette.with_alpha(Color.WHITE, 0.75))
+				Palette.with_alpha(Color.WHITE, 0.8))
 
 
 func _draw_ability_preview() -> void:

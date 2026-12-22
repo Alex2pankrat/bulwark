@@ -18,10 +18,12 @@ extends Control
 
 
 ## Convenience constructor so call sites read as `Glyph.of("coin", 20, Palette.GOLD)`.
-static func of(p_glyph: String, px: float = 20.0, p_color: Color = Palette.TEXT) -> Glyph:
+static func of(p_glyph: String, px: float = 20.0, p_color: Color = Palette.TEXT,
+		p_weight: float = -1.0) -> Glyph:
 	var node := Glyph.new()
 	node.glyph = p_glyph
 	node.color = p_color
+	node.weight = p_weight
 	node.custom_minimum_size = Vector2(px, px)
 	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return node

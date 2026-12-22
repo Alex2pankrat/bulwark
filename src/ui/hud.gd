@@ -1,6 +1,6 @@
 class_name HUD
 extends Control
-## In-level interface: status chips, wave control, build bar, ability bar, tower inspector.
+## In-level interface: status cards, wave control, build bar, ability bar, tower inspector.
 ##
 ## The HUD never reads game state directly — the game screen pushes values in, the HUD emits
 ## intents out.
@@ -11,16 +11,17 @@ extends Control
 ## so nothing covers tiles the player wants to tap:
 ##
 ##   * **Side dock** (default, viewport aspect >= UIKit.DOCK_SIDE_ASPECT): a column on the
-##     right edge — chips, speed/pause/cancel, the build grid, abilities, tower inspector.
+##     right edge — stat cards, speed/pause/cancel, the build grid, abilities, tower inspector.
 ##     On 16:9 and wider screens height is the scarce dimension, and a column costs the board
-##     far less area than a horizontal bar: a 1280x720 board used to be squeezed to ~0.73x by
-##     the old 78+172 px top/bottom margins, while the column leaves it at ~1.1x.
-##   * **Bottom dock** (squarer viewports — 4:3 tablets, portrait-ish windows): chips and
+##     far less area than a horizontal bar.
+##   * **Bottom dock** (squarer viewports — 4:3 tablets, portrait-ish windows): stat cards and
 ##     controls above the build bar in a bottom strip. When width is scarce, taking a column
 ##     out of it hurts more than a short strip of the abundant nothing at the bottom edge.
 ##
 ## Transient cards (wave status during prep, toasts, the tutorial banner) float over the
-## board: they are shown exactly when the board is idle, so they never hide gameplay.
+## board: they are shown exactly when the board is idle, so they never hide gameplay. They are
+## centred on the board area (not the whole window), so in side-dock mode they stay clear of
+## the dock.
 ##
 ## The same widget instances are re-parented between the docks (state survives the switch);
 ## the dock decision is re-evaluated on resize, and GameScreen re-frames the board via
@@ -41,16 +42,23 @@ signal panel_closed()
 ## re-frame the board into the new free area.
 signal dock_changed()
 
-## Free-space reservation per dock, in viewport pixels (base coordinates). The side column is
-## wide enough for a readable two-column build grid and a narrow tower inspector; the bottom
-## strip is exactly chips + separation + build row.
+## Free-space reservation per dock, in viewport pixels (base coordinates). The numbers include
+## a few px of slack over the real content so font-metric differences between platforms can
+## never make a dock overlap the board.
 const EDGE := 8.0
-const SIDE_DOCK_WIDTH := 204.0
-const SIDE_DOCK_WIDTH_COMPACT := 172.0
-const BOTTOM_DOCK_HEIGHT := 134.0       ## chips 44 + separation 8 + build row 82
-const BOTTOM_DOCK_HEIGHT_COMPACT := 164.0  ## chips 52 + separation 8 + build row 104
-const CHIP_HEIGHT := 44.0
-const CHIP_HEIGHT_COMPACT := 52.0
+const SIDE_DOCK_WIDTH := 208.0
+const SIDE_DOCK_WIDTH_COMPACT := 208.0
+## Bottom dock, regular: stat cards 60 + separation 8 + build row 84 = 152 (+4 slack).
+const BOTTOM_DOCK_HEIGHT := 156.0
+## Bottom dock, compact: top row is the tallest of cards (70) / abilities (84) / controls;
+## plus separation 8 + build row 100 = 192 (+4 slack).
+const BOTTOM_DOCK_HEIGHT_COMPACT := 196.0
+const CHIP_HEIGHT := 52.0
+## Compact cards are single-line telemetry rows (tile · value · caption) at 46 px, which keeps
+## the phone side column short enough to fit the tower inspector under them.
+const CHIP_HEIGHT_COMPACT := 46.0
+const CONTROL_HEIGHT := 44.0
+const CONTROL_HEIGHT_COMPACT := 52.0
 const FLOAT_GAP := 6.0
 
 var _lives_label: Label
@@ -71,6 +79,7 @@ var _build_mode_active := false
 var _ability_row: HBoxContainer
 var _preview_row: HBoxContainer
 var _tower_panel: TowerPanel
+var _toast_wrapper: HBoxContainer
 var _toast: PanelContainer
 var _toast_label: Label
 var _status_panel: PanelContainer
@@ -79,9 +88,11 @@ var _toast_tween: Tween
 var _build_buttons: Dictionary = {}
 var _ability_buttons: Dictionary = {}
 var _side_column: VBoxContainer
+var _side_scroll: ScrollContainer
 var _bottom_column: VBoxContainer
 var _side_dock: MarginContainer
 var _bottom_dock: MarginContainer
+var _inspector_reserve := false
 var _disposables: Array[Control] = []
 var _selected_tower_id := ""
 var _wave_total: int = 1
@@ -110,9 +121,19 @@ func _build() -> void:
 	_side_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_side_dock.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_side_dock)
-	_side_column = UIKit.vbox(8)
+	# The column scrolls only when its content is taller than the dock (a max-level tower with
+	# two module offers in a short viewport); otherwise the inner spacer pushes the lower
+	# controls to the bottom edge exactly as before.
+	_side_scroll = ScrollContainer.new()
+	_side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_side_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_side_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_side_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_side_dock.add_child(_side_scroll)
+	_side_column = UIKit.vbox(6)
 	_side_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_side_dock.add_child(_side_column)
+	_side_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_side_scroll.add_child(_side_column)
 
 	_bottom_dock = MarginContainer.new()
 	_bottom_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -138,25 +159,27 @@ func _build() -> void:
 ## which move the same nodes between the docks so their state (labels, cooldowns, selection)
 ## survives a dock switch.
 func _build_widgets() -> void:
-	_lives_label = _chip("heart", Palette.DANGER)
-	_gold_label = _chip("coin", Palette.GOLD)
-	_wave_label = _chip("wave", Palette.ACCENT)
+	_lives_label = _chip("heart", Palette.DANGER, "hud.lives")
+	_gold_label = _chip("coin", Palette.GOLD, "hud.gold")
+	_wave_label = _chip("wave", Palette.ACCENT, "hud.wave")
 
 	_controls_row = UIKit.hbox(8)
 	_controls_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_speed_button = UIKit.button("1×", "ChipButton", func() -> void: speed_pressed.emit())
-	_speed_button.custom_minimum_size = Vector2(58 if not _compact else 70, _chip_height())
+	_speed_button.custom_minimum_size = Vector2(60 if not _compact else 72, _control_height())
+	_speed_button.tooltip_text = Loc.t("hud.speed")
 	_controls_row.add_child(_speed_button)
 	# Visible only while a tower is armed for placement, so the player has an explicit way out
 	# (a "cancel zone") without tapping the armed build button again.
-	_cancel_button = UIKit.button(Loc.t("common.cancel"), "ChipButton",
+	_cancel_button = UIKit.button(Loc.t("common.cancel"), "GhostButton",
 		func() -> void: cancel_pressed.emit())
-	_cancel_button.custom_minimum_size = Vector2(96 if not _compact else 116, _chip_height())
+	_cancel_button.custom_minimum_size = Vector2(96 if not _compact else 116, _control_height())
 	_cancel_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_cancel_button.visible = false
 	_controls_row.add_child(_cancel_button)
 	_pause_button = UIKit.icon_button("pause", Palette.TEXT, func() -> void: pause_pressed.emit(),
-		_chip_height())
+		_control_height())
+	_pause_button.tooltip_text = Loc.t("hud.pause")
 	_controls_row.add_child(_pause_button)
 
 	_ability_row = UIKit.hbox(8)
@@ -177,7 +200,7 @@ func _build_widgets() -> void:
 
 
 func _build_status_card() -> void:
-	# Wave status: one centred card floating above the board's bottom edge, hidden while a
+	# Wave status: one centred card floating over the board's bottom edge, hidden while a
 	# wave is running so the board gets the whole screen exactly when the player is looking
 	# at it. It lives outside the docks because both docks must leave it visible.
 	_status_wrapper = VBoxContainer.new()
@@ -194,65 +217,103 @@ func _build_status_card() -> void:
 	_status_panel = UIKit.panel("HudPanel")
 	_status_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var status_box := UIKit.hbox(14)
+	var status_box := UIKit.hbox(16)
 	status_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_panel.add_child(status_box)
-	var text_box := UIKit.vbox(2)
+	var text_box := UIKit.vbox(1)
 	text_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_status_label = UIKit.label("", "HeadingLabel")
 	_status_hint = UIKit.label("", "TinyLabel")
 	if _compact:
-		_status_label.add_theme_font_size_override("font_size", 22)
+		_status_label.add_theme_font_size_override("font_size", 24)
 		_status_hint.add_theme_font_size_override("font_size", 14)
 	text_box.add_child(_status_label)
 	text_box.add_child(_status_hint)
 	status_box.add_child(text_box)
 	_preview_row = UIKit.hbox(10)
 	_preview_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_preview_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_preview_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status_box.add_child(_preview_row)
 	_call_button = UIKit.button(Loc.t("game.call_now"), "PrimaryButton",
 		func() -> void: call_wave_pressed.emit())
-	_call_button.custom_minimum_size = Vector2(196 if not _compact else 240,
-		44 if not _compact else 54)
+	_call_button.custom_minimum_size = Vector2(190 if not _compact else 250,
+		46 if not _compact else 56)
+	_call_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	status_box.add_child(_call_button)
 	_status_wrapper.add_child(_status_panel)
 
 
 func _build_toast() -> void:
+	# A full-width band (kept clear of the side dock) that centres the content-sized toast pill.
+	_toast_wrapper = HBoxContainer.new()
+	_toast_wrapper.alignment = BoxContainer.ALIGNMENT_CENTER
+	_toast_wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_wrapper.anchor_left = 0.0
+	_toast_wrapper.anchor_right = 1.0
+	_toast_wrapper.anchor_top = 0.0
+	_toast_wrapper.anchor_bottom = 0.0
+	_toast_wrapper.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_toast_wrapper.grow_vertical = Control.GROW_DIRECTION_END
+	add_child(_toast_wrapper)
 	_toast = UIKit.panel("HudPanel")
-	_toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_toast.grow_vertical = Control.GROW_DIRECTION_END
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast.visible = false
 	_toast.modulate = Color(1, 1, 1, 0)
 	_toast_label = UIKit.label("", "SmallLabel")
+	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_label.add_theme_color_override("font_color", Palette.TEXT)
 	_toast.add_child(_toast_label)
-	add_child(_toast)
+	_toast_wrapper.add_child(_toast)
 
 
-## Status pill: icon + value, `MOUSE_FILTER_IGNORE` so taps fall through to the board.
-func _chip(glyph: String, color: Color) -> Label:
+## Stat card: icon tile + value over an uppercase caption, `MOUSE_FILTER_IGNORE` so taps fall
+## through to the board. Icon and colour are never the only cue — the caption names the stat.
+func _chip(glyph: String, color: Color, caption_key: String) -> Label:
 	var panel := UIKit.panel("HudPanel")
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.custom_minimum_size.y = _chip_height()
-	var box := UIKit.hbox(6)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var box := UIKit.hbox(10 if not _compact else 8)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(box)
-	box.add_child(Glyph.of(glyph, 18 if not _compact else 21, color))
+	box.add_child(UIKit.badge(glyph, color, 26 if not _compact else 24))
 	var value := UIKit.label("0", "NumberLabel")
-	value.add_theme_font_size_override("font_size", 20 if not _compact else 22)
-	box.add_child(value)
+	var caption := UIKit.label(Loc.t(caption_key).to_upper(), "CaptionLabel")
+	if _compact:
+		# Compact (phone) cards are single-line telemetry rows: tile, value, caption. They are
+		# only 46 px tall (vs 62 stacked), so the side column still fits the tower inspector on
+		# a 720 px-tall viewport, and the caption still names the stat.
+		value.add_theme_font_size_override("font_size", 21)
+		value.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		box.add_child(value)
+		box.add_child(UIKit.spacer(true))
+		caption.add_theme_font_size_override("font_size", 12)
+		caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		box.add_child(caption)
+	else:
+		value.add_theme_font_size_override("font_size", 19)
+		var text_box := UIKit.vbox(0)
+		text_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		text_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		text_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text_box.add_child(value)
+		text_box.add_child(caption)
+		box.add_child(text_box)
 	_chip_panels.append(panel)
 	# Placement (top row vs stacked column) happens in the dock fill below.
 	return value
 
 
-## Height of the status chips; larger on compact screens so they stay finger-tappable.
+## Height of the stat cards; larger on compact screens so they stay finger-friendly.
 func _chip_height() -> float:
 	return CHIP_HEIGHT_COMPACT if _compact else CHIP_HEIGHT
+
+
+## Height of the speed / cancel / pause controls.
+func _control_height() -> float:
+	return CONTROL_HEIGHT_COMPACT if _compact else CONTROL_HEIGHT
 
 
 # --- Dock selection -------------------------------------------------------------------------------
@@ -264,11 +325,23 @@ func side_reserve() -> float:
 	return (SIDE_DOCK_WIDTH_COMPACT if _compact else SIDE_DOCK_WIDTH) + EDGE
 
 
+## Height the bottom dock needs right now. With the tower inspector open the dock is as tall
+## as the top row plus the inspector itself (measured, not guessed), so the game screen frames
+## the board into exactly the space that is left; idle it is the constant reservation.
+func _bottom_dock_height() -> float:
+	if not _side_mode and _inspector_reserve:
+		var top := _top_row.get_combined_minimum_size().y
+		var slot := maxf(_tower_panel.get_combined_minimum_size().y, 0.0)
+		return maxf(BOTTOM_DOCK_HEIGHT_COMPACT if _compact else BOTTOM_DOCK_HEIGHT,
+			top + 8.0 + slot + 4.0)
+	return BOTTOM_DOCK_HEIGHT_COMPACT if _compact else BOTTOM_DOCK_HEIGHT
+
+
 ## Height the game screen must keep free at the bottom when the bottom dock is active.
 func bottom_reserve() -> float:
 	if _side_mode:
 		return 0.0
-	return (BOTTOM_DOCK_HEIGHT_COMPACT if _compact else BOTTOM_DOCK_HEIGHT) + EDGE
+	return _bottom_dock_height() + EDGE
 
 
 func _notification(what: int) -> void:
@@ -309,19 +382,20 @@ func _apply_margins() -> void:
 	if _side_dock == null or _bottom_dock == null:
 		return
 	var width := SIDE_DOCK_WIDTH_COMPACT if _compact else SIDE_DOCK_WIDTH
-	var height := BOTTOM_DOCK_HEIGHT_COMPACT if _compact else BOTTOM_DOCK_HEIGHT
+	var height := _bottom_dock_height()
 	# Both docks must hug the edge their reserve is taken from: GameScreen frames the board
-	# into `size - side_reserve()/bottom_reserve()` measured from the right/bottom edge, so a
-	# dock drawn from the opposite corner would leave the column hovering over the board
-	# while the reserved strip sits empty (the shipped v1.2.0 look: status chips stretched
-	# across the whole left side of the screen on top of the map).
-	# Side dock: a fixed-width column on the RIGHT edge — margin_left pushes the content
-	# there; the MarginContainer itself is full-rect, so its content origin tracks resizes.
+	# into `size - side_reserve()/bottom_reserve()` measured from the right/bottom edge.
+	# Side dock: a fixed-width column on the RIGHT edge.
 	var side_left := size.x - _insets.z - EDGE - width
 	_side_dock.add_theme_constant_override("margin_left", int(maxf(side_left, 0.0)))
 	_side_dock.add_theme_constant_override("margin_right", int(_insets.z + EDGE))
 	_side_dock.add_theme_constant_override("margin_top", int(_insets.y + EDGE))
 	_side_dock.add_theme_constant_override("margin_bottom", int(_insets.w + EDGE))
+	# The column is at least as tall as the free dock area so its spacer behaves like a
+	# bottom-anchored layout; taller content simply scrolls inside the dock.
+	if _side_column != null:
+		var inner_height := size.y - _insets.y - _insets.w - EDGE * 2.0
+		_side_column.custom_minimum_size.y = maxf(inner_height, 0.0)
 	# Bottom dock: a fixed-height strip on the BOTTOM edge.
 	var bottom_top := size.y - _insets.w - EDGE - height
 	_bottom_dock.add_theme_constant_override("margin_left", int(_insets.x + EDGE))
@@ -349,6 +423,12 @@ func _free_disposables() -> void:
 	_disposables.clear()
 
 
+func _set_ability_expand(expand: bool) -> void:
+	for id in _ability_buttons.keys():
+		var button: AbilityButton = _ability_buttons[id]
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL if expand else Control.SIZE_SHRINK_BEGIN
+
+
 func _fill_side_dock() -> void:
 	_free_disposables()
 	for chip in _chip_panels:
@@ -374,6 +454,7 @@ func _fill_side_dock() -> void:
 	if old_holder != null and old_holder != grid:
 		old_holder.queue_free()
 	_move(grid, _side_column)
+	_set_ability_expand(true)
 	_move(_ability_row, _side_column)
 	_move(_tower_panel, _side_column)
 	_refresh_tower_panel_layout(true)
@@ -410,10 +491,12 @@ func _fill_bottom_dock() -> void:
 		var slot_spacer := UIKit.spacer(true)
 		_disposables.append(slot_spacer)
 		_move(slot_spacer, _bottom_slot, 2)
+		_set_ability_expand(false)
 		_move(_ability_row, _bottom_slot, 3)
 	else:
 		# On a phone the ability bar moves up beside the other always-visible controls: the
 		# bottom strip stays short so the board above it is as free as possible.
+		_set_ability_expand(false)
 		_move(_ability_row, _top_row)
 	_refresh_tower_panel_layout(false)
 
@@ -430,21 +513,41 @@ func _update_slots() -> void:
 	var panel_open := _tower_panel.visible
 	_build_holder.visible = not panel_open
 	_tower_panel.visible = panel_open
+	if panel_open != _inspector_reserve:
+		_inspector_reserve = panel_open
+		_on_inspector_toggled()
+
+
+## In the bottom dock the inspector is taller than the idle strip, so opening/closing it
+## changes the dock's height: re-apply margins and tell the game screen to re-frame the board.
+## In the side dock the column layout absorbs it (scrolling if it must), so nothing moves.
+func _on_inspector_toggled() -> void:
+	if _side_mode or _side_dock == null:
+		return
+	_apply_margins()
+	_relayout_floats()
+	dock_changed.emit()
 
 
 # --- Floats -----------------------------------------------------------------------------------------
 
-## Positions the transient cards relative to the active dock and the safe area: the wave
-## status card sits just above the bottom strip (or the bottom edge in side-dock mode), the
-## toast just below the top edge.
+## Positions the transient cards relative to the active dock, the board area and the safe
+## area: the wave status card sits just above the bottom edge of the board, the toast just
+## below the top edge; both are centred on the board column, not under the side dock.
 func _relayout_floats() -> void:
 	if _status_wrapper == null:
 		return
-	_status_wrapper.offset_left = 12.0 + _insets.x
-	_status_wrapper.offset_right = -12.0 - _insets.z
+	var side := side_reserve()
+	var left := 12.0 + _insets.x
+	var right := -(12.0 + _insets.z + side)
+	_status_wrapper.offset_left = left
+	_status_wrapper.offset_right = right
 	_status_wrapper.offset_bottom = -(bottom_reserve() + FLOAT_GAP + _insets.w)
 	_status_wrapper.offset_top = _status_wrapper.offset_bottom
-	_toast.offset_top = EDGE + FLOAT_GAP + _insets.y
+	_toast_wrapper.offset_left = left
+	_toast_wrapper.offset_right = right
+	_toast_wrapper.offset_top = EDGE + FLOAT_GAP + _insets.y
+	_toast_wrapper.offset_bottom = _toast_wrapper.offset_top
 
 
 # --- Populating --------------------------------------------------------------------------------------
@@ -478,6 +581,7 @@ func setup_abilities(abilities: Abilities) -> void:
 		button.pressed.connect(func() -> void: ability_pressed.emit(id))
 		_ability_row.add_child(button)
 		_ability_buttons[id] = button
+	_set_ability_expand(_side_mode)
 	update_abilities(abilities)
 
 
@@ -535,6 +639,7 @@ func set_wave_running(wave_number: int) -> void:
 
 func set_preview(entries: Array[Dictionary]) -> void:
 	for child in _preview_row.get_children():
+		_preview_row.remove_child(child)
 		child.queue_free()
 	var boss := false
 	for entry in entries:
@@ -546,9 +651,10 @@ func set_preview(entries: Array[Dictionary]) -> void:
 			boss = true
 		var item := UIKit.hbox(3)
 		item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		item.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var rect := TextureRect.new()
 		rect.texture = load("res://assets/sprites/enemies/%s.png" % String(def.get("sprite", "")))
-		rect.custom_minimum_size = Vector2(20, 20)
+		rect.custom_minimum_size = Vector2(22, 22)
 		rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -580,10 +686,15 @@ func set_selected_tower(tower_id: String) -> void:
 
 
 ## While a tower is armed for placement the cancel control appears; the build bar itself stays
-## visible because it now lives in a reserved dock and never covers board tiles.
+## visible because it lives in a reserved dock and never covers board tiles.
 func set_build_mode_active(active: bool) -> void:
 	_build_mode_active = active
 	_cancel_button.visible = active
+
+
+## True while the armed-build cancel control is shown (used by the smoke test).
+func is_build_mode_active() -> bool:
+	return _build_mode_active and _cancel_button.visible
 
 
 func show_tower_panel(tower: Tower, gold: int) -> void:
@@ -603,15 +714,19 @@ func hide_tower_panel() -> void:
 	_update_slots()
 
 
-## True while the armed-build cancel control is shown (used by the smoke test).
-func is_build_mode_active() -> bool:
-	return _build_mode_active and _cancel_button.visible
-
-
 func update_tower_panel(tower: Tower, gold: int) -> void:
 	_last_gold = gold
-	if _tower_panel.visible:
-		_tower_panel.refresh(tower, gold)
+	if not _tower_panel.visible:
+		return
+	var before := _tower_panel.get_combined_minimum_size().y
+	_tower_panel.refresh(tower, gold)
+	# In the bottom dock the inspector's height IS the dock reservation, and a refresh can add
+	# or remove rows (e.g. module offers at max level), so re-fit when the height changed.
+	if not _side_mode and _inspector_reserve \
+			and absf(_tower_panel.get_combined_minimum_size().y - before) > 0.5:
+		_apply_margins()
+		_relayout_floats()
+		dock_changed.emit()
 
 
 func update_abilities(abilities: Abilities) -> void:

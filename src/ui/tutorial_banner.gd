@@ -42,30 +42,36 @@ func _apply_float_margins() -> void:
 
 
 func _build() -> void:
-	_card = UIKit.panel("OverlayPanel")
+	_card = UIKit.panel("HudPanel")
 	_card.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_card)
 	_apply_float_margins()
 
-	var body := UIKit.card_body(_card, 10)
-	_step_label = UIKit.label("", "TinyLabel")
-	_step_label.add_theme_color_override("font_color", Palette.ACCENT)
-	body.add_child(_step_label)
-	_tip_label = UIKit.wrapped("", "SmallLabel", 360 if not _compact else 460)
-	if _compact:
-		_tip_label.add_theme_font_size_override("font_size", 16)
-	body.add_child(_tip_label)
-	var row := UIKit.hbox(8)
-	row.alignment = BoxContainer.ALIGNMENT_END
+	var body := UIKit.card_body(_card, 4)
+	var row := UIKit.hbox(14)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_child(row)
+	var text_box := UIKit.vbox(1)
+	text_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(text_box)
+	_step_label = UIKit.label("", "EyebrowLabel")
+	text_box.add_child(_step_label)
+	_tip_label = UIKit.wrapped("", "SmallLabel", 360 if not _compact else 460)
+	_tip_label.add_theme_color_override("font_color", Palette.TEXT)
+	_tip_label.add_theme_font_size_override("font_size", 15 if not _compact else 17)
+	_tip_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_box.add_child(_tip_label)
 	var skip := UIKit.button(Loc.t("tutorial.skip"), "GhostButton",
 		func() -> void: skip_pressed.emit())
-	skip.custom_minimum_size = Vector2(88 if not _compact else 104, 34 if not _compact else 42)
+	# 44 px tap-target floor (48 px on compact): the old 34 px button sat below it.
+	skip.custom_minimum_size = Vector2(96 if not _compact else 116, 44 if not _compact else 48)
+	skip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if _compact:
-		skip.add_theme_font_size_override("font_size", 14)
+		skip.add_theme_font_size_override("font_size", 15)
 	row.add_child(skip)
-	body.add_child(row)
 
 
 func set_step(step_index: int, total: int, tip_key: String) -> void:

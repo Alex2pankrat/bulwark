@@ -46,7 +46,7 @@ func build(title: String, subtitle: String) -> void:
 	_compact = UIKit.is_compact()
 
 	var dim := ColorRect.new()
-	dim.color = Color(0.03, 0.04, 0.05, 0.72)
+	dim.color = Color(0.02, 0.03, 0.045, 0.80)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dim)
@@ -57,7 +57,7 @@ func build(title: String, subtitle: String) -> void:
 	add_child(center)
 
 	_card = UIKit.panel("OverlayPanel")
-	_card.custom_minimum_size = Vector2(420 if not _compact else 580, 0)
+	_card.custom_minimum_size = Vector2(440 if not _compact else 600, 0)
 	center.add_child(_card)
 
 	# Everything inside the card scrolls; the card itself never exceeds the viewport.
@@ -71,13 +71,20 @@ func build(title: String, subtitle: String) -> void:
 	# Re-parent: card_body added the column to the card, but it must scroll inside _scroll.
 	_card.remove_child(_column)
 	_scroll.add_child(_column)
-	_column.custom_minimum_size.x = 380 if not _compact else 520
+	_column.custom_minimum_size.x = 396 if not _compact else 540
+
+	# Short accent rule above the title: the same signature as the title screen.
+	var rule := ColorRect.new()
+	rule.color = Palette.ACCENT
+	rule.custom_minimum_size = Vector2(40, 4)
+	rule.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_column.add_child(rule)
 
 	_title = UIKit.label(title, "TitleLabel")
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if _compact:
-		_title.add_theme_font_size_override("font_size", 30)
+	_title.add_theme_font_size_override("font_size", 31 if _compact else 27)
 	_column.add_child(_title)
 	_subtitle = UIKit.wrapped(subtitle, "SmallLabel", 360 if not _compact else 500)
 	_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -89,7 +96,7 @@ func build(title: String, subtitle: String) -> void:
 	_stars.alignment = BoxContainer.ALIGNMENT_CENTER
 	_column.add_child(_stars)
 
-	_body = UIKit.vbox(6)
+	_body = UIKit.vbox(8)
 	_column.add_child(_body)
 
 	# Flow (not HBox): on narrow viewports the buttons wrap to a second line instead of
@@ -146,8 +153,8 @@ func add_button(text: String, variation: String, callback: Callable) -> Button:
 	var button := UIKit.button(text, variation, func() -> void:
 		Audio.play_sfx("ui_click", -4.0)
 		callback.call())
-	button.custom_minimum_size = Vector2(140 if not _compact else 180,
-		46 if not _compact else 58)
+	button.custom_minimum_size = Vector2(148 if not _compact else 184,
+		48 if not _compact else 58)
 	if _compact:
 		button.add_theme_font_size_override("font_size", 17)
 	_buttons.add_child(button)
@@ -157,19 +164,25 @@ func add_button(text: String, variation: String, callback: Callable) -> Button:
 
 func add_row(icon_name: String, label_text: String, value_text: String,
 		color: Color = Palette.TEXT) -> void:
-	var row := UIKit.hbox(8)
-	row.add_child(Glyph.of(icon_name, 16 if not _compact else 20, color))
+	# Each stat is an inset row: icon badge + muted label on the left, bold value on the right.
+	var row_panel := UIKit.panel("InsetPanel")
+	var row := UIKit.hbox(10)
+	row_panel.add_child(row)
+	row.add_child(UIKit.badge(icon_name, color, 26 if not _compact else 30))
 	var label := UIKit.label(label_text, "SmallLabel")
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if _compact:
 		label.add_theme_font_size_override("font_size", 16)
 	row.add_child(label)
 	var value := UIKit.label(value_text, "HeadingLabel")
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	value.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if _compact:
-		value.add_theme_font_size_override("font_size", 20)
+		value.add_theme_font_size_override("font_size", 21)
 	row.add_child(value)
-	_body.add_child(row)
+	_body.add_child(row_panel)
 	_fit_to_viewport.call_deferred()
 
 
@@ -179,8 +192,8 @@ func show_stars(count: int, maximum: int = 3) -> void:
 		child.queue_free()
 	for i in range(maximum):
 		var filled := i < count
-		_stars.add_child(Glyph.of("star", 30 if not _compact else 40,
-			Palette.GOLD if filled else Palette.TEXT_DIM))
+		_stars.add_child(Glyph.of("star", 32 if not _compact else 42,
+			Palette.GOLD if filled else Palette.SURFACE_HI))
 
 
 func focus_default() -> void:

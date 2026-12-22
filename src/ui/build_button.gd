@@ -3,7 +3,12 @@ extends Button
 ## One tower in the build bar: sprite, price, and an "unaffordable" state.
 ##
 ## Shows the real sprite (not an abstract icon) so players learn the tower silhouettes from the
-## build bar — important when the same shapes appear on the board.
+## build bar — important when the same shapes appear on the board. The card styling is
+## controlled here (not only by the theme) so selected / hover / unaffordable states stay
+## coherent: selection is an accent tint + 2 px accent border, unaffordable is a muted neutral
+## state (never red — red is reserved for refusals and leaks).
+
+const CORNER_RADIUS := 14
 
 var tower_id: String = ""
 var cost: int = 0
@@ -11,8 +16,9 @@ var cost: int = 0
 var _sprite: TextureRect
 var _cost_label: Label
 var _coin: Glyph
-var _border: StyleBoxFlat
 var _compact := false
+var _selected := false
+var _affordable := true
 
 
 ## The HUD hosts the same six buttons either in a horizontal bottom row or in a 2-column grid
@@ -22,15 +28,15 @@ var _compact := false
 func set_layout_mode(grid: bool, compact: bool) -> void:
 	_compact = compact
 	if grid:
-		custom_minimum_size = Vector2(84, 88) if not compact else Vector2(78, 84)
+		custom_minimum_size = Vector2(92, 90) if not compact else Vector2(84, 90)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if _sprite != null:
-			_sprite.custom_minimum_size = Vector2(0, 48 if not compact else 44)
+			_sprite.custom_minimum_size = Vector2(0, 46 if not compact else 44)
 	else:
-		custom_minimum_size = Vector2(74, 82) if not compact else Vector2(96, 104)
+		custom_minimum_size = Vector2(78, 84) if not compact else Vector2(94, 100)
 		size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		if _sprite != null:
-			_sprite.custom_minimum_size = Vector2(0, 46 if not compact else 60)
+			_sprite.custom_minimum_size = Vector2(0, 44 if not compact else 56)
 
 
 func setup(id: String, def: Dictionary) -> void:
@@ -49,7 +55,8 @@ func setup(id: String, def: Dictionary) -> void:
 
 	var column := VBoxContainer.new()
 	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	column.add_theme_constant_override("separation", 0)
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation", 2)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(column)
 
@@ -67,35 +74,55 @@ func setup(id: String, def: Dictionary) -> void:
 
 	var price_row := HBoxContainer.new()
 	price_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	price_row.add_theme_constant_override("separation", 3)
+	price_row.add_theme_constant_override("separation", 4)
 	price_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_coin = Glyph.of("coin", 12 if not compact else 15, Palette.GOLD)
+	_coin = Glyph.of("coin", 12 if not compact else 14, Palette.GOLD)
 	price_row.add_child(_coin)
 	_cost_label = UIKit.label(str(cost), "SmallLabel")
-	if compact:
-		_cost_label.add_theme_font_size_override("font_size", 16)
+	_cost_label.add_theme_font_size_override("font_size", 14 if not compact else 17)
 	price_row.add_child(_cost_label)
 	column.add_child(price_row)
+	_apply_style()
 
 
-## Dims the tile when the player cannot afford it; never hides it (players plan ahead).
+## Dims the tower art when the player cannot afford it; the card, its border and the price
+## stay at full contrast so the cost is still readable (a blanket 0.42 alpha on the whole
+## button pushed the price below the contrast floor and made the bar look switched off).
 func set_affordable(affordable: bool) -> void:
-	modulate = Color(1, 1, 1, 1) if affordable else Color(1, 1, 1, 0.42)
+	_affordable = affordable
+	modulate = Color.WHITE
+	if _sprite != null:
+		_sprite.modulate = Color(1, 1, 1, 1) if affordable else Color(1, 1, 1, 0.38)
 	_cost_label.add_theme_color_override("font_color",
-		Palette.TEXT_MUTED if affordable else Palette.DANGER)
-	_coin.color = Palette.GOLD if affordable else Palette.DANGER
+		Palette.TEXT if affordable else Palette.TEXT_DIM)
+	_coin.color = Palette.GOLD if affordable else Palette.TEXT_DIM
 
 
 func set_selected(selected: bool) -> void:
-	# A thicker accent border is the selection cue; colour alone is not enough (accessibility).
+	_selected = selected
+	_apply_style()
+
+
+## Selection = accent tinted fill + 2 px accent border (shape and colour, not colour alone).
+func _apply_style() -> void:
+	var fill := Palette.with_alpha(Palette.ACCENT, 0.16) if _selected else Palette.SURFACE_ALT
+	var fill_hover := Palette.with_alpha(Palette.ACCENT, 0.24) if _selected else Palette.SURFACE_HI
+	var fill_pressed := Palette.with_alpha(Palette.ACCENT, 0.30) if _selected else Palette.SURFACE
+	var border := 2 if _selected else 1
+	var edge := Palette.ACCENT if _selected else Palette.LINE
+	var edge_hover := Palette.ACCENT if _selected else Palette.LINE_HI
+	add_theme_stylebox_override("normal", _button_box(fill, border, edge))
+	add_theme_stylebox_override("hover", _button_box(fill_hover, border, edge_hover))
+	add_theme_stylebox_override("pressed", _button_box(fill_pressed, border, edge_hover))
+	add_theme_stylebox_override("disabled", _button_box(fill, border, edge))
+	add_theme_stylebox_override("focus", _button_box(Color(0, 0, 0, 0), 2, Palette.ACCENT))
+
+
+func _button_box(bg: Color, border: int, border_color: Color) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
-	box.bg_color = Palette.with_alpha(Palette.ACCENT, 0.18) if selected else Palette.SURFACE_ALT
-	box.set_corner_radius_all(12)
-	if selected:
-		box.set_border_width_all(2)
-		box.border_color = Palette.ACCENT
-	box.content_margin_left = 6
-	box.content_margin_right = 6
-	add_theme_stylebox_override("normal", box)
-	add_theme_stylebox_override("hover", box)
-	add_theme_stylebox_override("pressed", box)
+	box.bg_color = bg
+	box.set_corner_radius_all(CORNER_RADIUS)
+	box.set_border_width_all(border)
+	box.border_color = border_color
+	box.anti_aliasing = true
+	return box

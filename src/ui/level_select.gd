@@ -1,18 +1,24 @@
 extends Screen
 ## Mission select: cards with stars, best wave and lock state.
 ##
-## Cards wrap into rows by the available width: three per row on a desktop window, one
-## row on a phone — so six missions stay readable without a horizontal scroll.
+## Cards flow into rows by the available width (four per row on a desktop window, fewer on a
+## phone) so every mission stays readable without horizontal scrolling. The next mission to
+## play is highlighted, locked missions stay legible but muted, and each card's action is
+## pinned to its bottom edge so a row scans cleanly.
 
-const CARD_WIDTH := 280.0
-const CARD_WIDTH_COMPACT := 340.0
-const CARD_HEIGHT := 210.0
-const CARD_HEIGHT_COMPACT := 250.0
+const CARD_WIDTH := 292.0
+const CARD_WIDTH_COMPACT := 348.0
+const CARD_HEIGHT := 218.0
+const CARD_HEIGHT_COMPACT := 268.0
+const CARD_GAP := 14
+
+var _next_index := -1
 
 
 func _build() -> void:
 	Audio.play_music("calm")
 	var compact := UIKit.is_compact()
+	_next_index = _find_next_mission()
 
 	var column := UIKit.vbox(16)
 	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -28,24 +34,33 @@ func _build() -> void:
 
 	var row := HFlowContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_theme_constant_override("h_separation", CARD_GAP)
+	row.add_theme_constant_override("v_separation", CARD_GAP)
 	scroll.add_child(row)
 
 	for index in range(GameData.level_count()):
 		row.add_child(_build_card(index))
 
 
+## First unlocked mission that is not cleared yet (the "continue here" card).
+func _find_next_mission() -> int:
+	for index in range(GameData.level_count()):
+		var level_id := String(GameData.level(index).get("id", ""))
+		if App.is_level_unlocked(index) \
+				and not bool(App.level_progress(level_id).get("cleared", false)):
+			return index
+	return 0
+
+
 func _build_header(compact: bool) -> Control:
 	var row := UIKit.hbox(12)
 	row.add_child(UIKit.icon_button("back", Palette.TEXT, func() -> void:
 		Audio.play_sfx("ui_back", -6.0)
-		App.goto_scene(App.MENU_SCENE), 44 if not compact else 52))
+		App.goto_scene(App.MENU_SCENE), 48 if not compact else 52))
 	row.add_child(UIKit.label(Loc.t("menu.levels"), "TitleLabel"))
 	row.add_child(UIKit.spacer(true))
-	var stars := UIKit.hbox(6)
-	stars.add_child(Glyph.of("star", 18 if not compact else 22, Palette.GOLD))
-	stars.add_child(UIKit.label(str(App.total_stars()), "GoldLabel"))
-	row.add_child(stars)
+	row.add_child(UIKit.stat_pill("star", str(App.total_stars()), Palette.GOLD,
+		17 if not compact else 20))
 	return row
 
 
@@ -58,54 +73,93 @@ func _build_card(index: int) -> Control:
 	var stars := int(progress.get("stars", 0))
 	var compact := UIKit.is_compact()
 	var card_width := CARD_WIDTH_COMPACT if compact else CARD_WIDTH
+	var is_next := unlocked and not cleared and index == _next_index
 
-	var card := UIKit.panel("CardPanel")
+	var variation := "CardPanelMuted"
+	if is_next:
+		variation = "CardPanelActive"
+	elif unlocked:
+		variation = "CardPanel"
+	var card := UIKit.panel(variation)
 	card.custom_minimum_size = Vector2(card_width, CARD_HEIGHT_COMPACT if compact else CARD_HEIGHT)
 	card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var body := UIKit.card_body(card, 10)
 
-	var title_row := UIKit.hbox(8)
+	var title_row := UIKit.hbox(10)
+	title_row.add_child(_number_badge(index, unlocked))
 	var title := UIKit.label(Loc.t(String(level.get("name_key", ""))), "HeadingLabel")
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if not unlocked:
+		title.add_theme_color_override("font_color", Palette.TEXT_MUTED)
 	if compact:
 		title.add_theme_font_size_override("font_size", 22)
 	title_row.add_child(title)
-	title_row.add_child(UIKit.spacer(true))
-	title_row.add_child(UIKit.label("%d" % (index + 1), "NumberLabel"))
 	body.add_child(title_row)
 
 	var desc := UIKit.wrapped(Loc.t(String(level.get("desc_key", ""))), "SmallLabel",
 		card_width - 40)
+	desc.custom_minimum_size.y = 60 if compact else 42
+	if not unlocked:
+		desc.add_theme_color_override("font_color", Palette.TEXT_DIM)
 	if compact:
 		desc.add_theme_font_size_override("font_size", 16)
 	body.add_child(desc)
 
 	var endless := String(level.get("mode", "")) == "endless"
+	var meta_row := UIKit.hbox(6)
 	if endless:
 		# Survival mode has no star rating; show a survival marker instead.
-		var badge := UIKit.hbox(6)
-		badge.add_child(Glyph.of("wave", 16 if not compact else 20, Palette.ACCENT))
-		badge.add_child(UIKit.label(Loc.t("level.endless.name"), "TinyLabel"))
-		body.add_child(badge)
+		meta_row.add_child(UIKit.icon("wave", 20 if compact else 18,
+			Palette.ACCENT if unlocked else Palette.TEXT_DIM))
+		meta_row.add_child(UIKit.label(Loc.t("level.endless.name"), "TinyLabel"))
 	else:
-		var star_row := UIKit.hbox(4)
 		for i in range(3):
-			star_row.add_child(Glyph.of("star", 18 if not compact else 22,
-				Palette.GOLD if i < stars else Palette.TEXT_DIM))
-		body.add_child(star_row)
-
+			meta_row.add_child(Glyph.of("star", 20 if compact else 18,
+				Palette.GOLD if i < stars else Palette.SURFACE_HI))
+	meta_row.add_child(UIKit.spacer(true))
 	var progress_label := UIKit.label(
 		Loc.tf("level.progress", [int(progress.get("best_wave", 0))]), "TinyLabel")
 	if compact:
 		progress_label.add_theme_font_size_override("font_size", 14)
-	body.add_child(progress_label)
+	meta_row.add_child(progress_label)
+	body.add_child(meta_row)
 	body.add_child(UIKit.spacer(false, true))
 
 	if not unlocked:
 		var locked := UIKit.button(Loc.t("common.locked"), "", Callable())
 		locked.disabled = true
+		locked.custom_minimum_size.y = 48 if compact else 44
 		body.add_child(locked)
 	else:
 		var label := Loc.t("result.retry") if cleared else Loc.t("menu.play")
-		body.add_child(UIKit.button(label, "PrimaryButton" if not cleared else "", func() -> void:
-			App.start_level(index)))
+		var action := UIKit.button(label, "PrimaryButton" if is_next else "",
+			func() -> void: App.start_level(index))
+		action.custom_minimum_size.y = 52 if compact else 46
+		if compact:
+			action.add_theme_font_size_override("font_size", 17)
+		body.add_child(action)
 	return card
+
+
+## Number tile: "01".."09" in an accented chip when unlocked, neutral when locked.
+func _number_badge(index: int, unlocked: bool) -> Control:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(32, 32)
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var box := StyleBoxFlat.new()
+	box.bg_color = Palette.with_alpha(Palette.ACCENT, 0.14) if unlocked else Palette.SURFACE_ALT
+	box.set_corner_radius_all(9)
+	box.set_border_width_all(1)
+	box.border_color = Palette.with_alpha(Palette.ACCENT, 0.40) if unlocked else Palette.LINE
+	box.anti_aliasing = true
+	panel.add_theme_stylebox_override("panel", box)
+	var number := UIKit.label("%02d" % (index + 1), "NumberLabel")
+	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	number.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	number.add_theme_font_size_override("font_size", 14)
+	number.add_theme_color_override("font_color", Palette.ACCENT if unlocked else Palette.TEXT_DIM)
+	panel.add_child(number)
+	return panel

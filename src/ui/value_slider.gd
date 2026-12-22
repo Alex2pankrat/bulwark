@@ -41,13 +41,25 @@ func _draw() -> void:
 	var right := size.x - KNOB_RADIUS
 	if right <= left:
 		return
-	var track := Rect2(left, center_y - TRACK_HEIGHT * 0.5, right - left, TRACK_HEIGHT)
-	draw_rect(track, track_color)
+	_pill(Rect2(left, center_y - TRACK_HEIGHT * 0.5, right - left, TRACK_HEIGHT),
+		track_color, TRACK_HEIGHT * 0.5)
 	var knob_x := lerpf(left, right, value)
-	draw_rect(Rect2(left, center_y - TRACK_HEIGHT * 0.5, knob_x - left, TRACK_HEIGHT), fill_color)
-	draw_circle(Vector2(knob_x, center_y), KNOB_RADIUS, Palette.TEXT)
+	if knob_x > left + 1.0:
+		_pill(Rect2(left, center_y - TRACK_HEIGHT * 0.5, knob_x - left, TRACK_HEIGHT),
+			fill_color, TRACK_HEIGHT * 0.5)
+	# Knob: ink disc with an accent hairline so it reads on both the track and raised surfaces.
+	draw_circle(Vector2(knob_x, center_y), KNOB_RADIUS, fill_color)
+	draw_circle(Vector2(knob_x, center_y), KNOB_RADIUS - 3.0, Palette.TEXT)
 	if has_focus():
-		draw_arc(Vector2(knob_x, center_y), KNOB_RADIUS + 5.0, 0, TAU, 24, Palette.ACCENT, 2.0, true)
+		draw_arc(Vector2(knob_x, center_y), KNOB_RADIUS + 5.0, 0, TAU, 28, Palette.ACCENT, 2.0, true)
+
+
+func _pill(rect: Rect2, color: Color, radius: float) -> void:
+	var box := StyleBoxFlat.new()
+	box.bg_color = color
+	box.set_corner_radius_all(int(round(radius)))
+	box.anti_aliasing = true
+	draw_style_box(box, rect)
 
 
 func _gui_input(event: InputEvent) -> void:

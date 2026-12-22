@@ -144,6 +144,43 @@ static func icon(glyph: String, px: float = 20.0, color: Color = Palette.TEXT) -
 	return Glyph.of(glyph, px, color)
 
 
+## Tinted rounded-square icon tile used by HUD chips, list rows and cards. The glyph fills the
+## badge, so `size` controls the tile, the glyph and its stroke weight together.
+static func badge(glyph_name: String, color: Color, size: float = 30.0) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.custom_minimum_size = Vector2(size, size)
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var box := StyleBoxFlat.new()
+	box.bg_color = Palette.with_alpha(color, 0.14)
+	box.set_corner_radius_all(maxi(6, int(size * 0.3)))
+	box.set_border_width_all(1)
+	box.border_color = Palette.with_alpha(color, 0.32)
+	box.anti_aliasing = true
+	panel.add_theme_stylebox_override("panel", box)
+	panel.add_child(Glyph.of(glyph_name, size, color))
+	return panel
+
+
+## Small icon + number pill used for totals in screen headers (stars, achievement count).
+static func stat_pill(glyph_name: String, text: String, color: Color,
+		font_size: int = 16) -> PanelContainer:
+	var panel := panel("HudPanel")
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_END
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var row := hbox(8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(row)
+	row.add_child(badge(glyph_name, color, 24))
+	var value := label(text, "NumberLabel")
+	value.add_theme_font_size_override("font_size", font_size)
+	value.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(value)
+	return panel
+
+
 static func spacer(expand_horizontal: bool = false, expand_vertical: bool = false) -> Control:
 	var node := Control.new()
 	node.mouse_filter = Control.MOUSE_FILTER_IGNORE

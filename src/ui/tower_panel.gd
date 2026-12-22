@@ -1,13 +1,15 @@
 class_name TowerPanel
 extends PanelContainer
-## The selected-tower inspector: stats, upgrade, targeting priority, modules and sell.
+## The selected-tower inspector: DPS, stats, upgrade, targeting priority, modules and sell.
 ##
 ## Lives in the HUD's reserved dock — it never floats over the board, so on a phone nothing
 ## covers the tiles the player is looking at. Two shapes from one code path:
-##   * **Wide** (bottom dock): the compact single-line layout.
-##   * **Narrow** (side column, < 260 px): stats and the "next upgrade" preview wrap, and the
-##     three actions stack vertically into full-width touch targets — a 3-across button row
-##     cannot fit a 204 px column without dropping below the 44 px tap floor.
+##   * **Narrow** (side column, ~184 px of content): one-line name + close, a compact strip
+##     with the sprite well, level pips and DPS, then stats → upgrade preview → tags → three
+##     stacked full-width actions. Fits under the stat cards without scrolling on 720p; only
+##     module offers (max-level towers) can make the side dock scroll.
+##   * **Wide** (bottom dock): two columns — identity + stats on the left, actions + modules on
+##     the right — so the inspector is never taller than the idle build strip.
 ## `set_narrow` rebuilds the content when the dock changes; refresh data is kept, so the
 ## switch is invisible apart from the shape.
 
@@ -22,7 +24,10 @@ const NARROW_MAX_WIDTH := 260.0
 var _sprite: TextureRect
 var _name: Label
 var _level_pips: HBoxContainer
+var _pips: LevelPips
+var _module_tag: Label
 var _dps: Label
+var _dps_caption: Label
 var _stats: Label
 var _tags: Label
 var _next: Label
@@ -53,92 +58,226 @@ func set_narrow(narrow: bool) -> void:
 
 
 func _build() -> void:
+	if _narrow:
+		_build_narrow()
+	else:
+		_build_wide()
+
+
+func _build_narrow() -> void:
 	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 6)
+	root.add_theme_constant_override("separation", 4 if _compact else 5)
 	add_child(root)
 
-	# --- header -----------------------------------------------------------------------------
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 8)
-	root.add_child(header)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
+	root.add_child(top)
+	_name = _make_name(18 if not _compact else 22)
+	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(_name)
+	top.add_child(_make_close(44.0 if not _compact else 48.0))
 
+	var strip := HBoxContainer.new()
+	strip.add_theme_constant_override("separation", 6)
+	root.add_child(strip)
+	strip.add_child(_make_well(28.0 if not _compact else 32.0))
+	strip.add_child(_make_level_block(true))
+	strip.add_child(_make_dps(23 if not _compact else 25))
+
+	# 13 px body in the narrow column (both modes): Russian stat names are long
+	# ("Скорострельность"), and 14–15 px pushed the inspector 25 px past the column budget.
+	var body_size := 13
+	_stats = _make_wrapping_label("SmallLabel", body_size, Palette.TEXT_MUTED)
+	root.add_child(_stats)
+	_next = _make_wrapping_label("TinyLabel", body_size - 1, Palette.TEXT_MUTED)
+	root.add_child(_next)
+	_tags = _make_wrapping_label("TinyLabel", body_size - 1, Palette.TEXT_MUTED)
+	root.add_child(_tags)
+
+	var action_height := 44.0 if not _compact else 46.0
+	var action_font := 14 if not _compact else 15
+	_upgrade_button = _make_action("PrimaryButton", action_height,
+		func() -> void: upgrade_pressed.emit())
+	root.add_child(_upgrade_button)
+	_target_button = _make_action("", action_height, func() -> void: targeting_pressed.emit())
+	root.add_child(_target_button)
+	_sell_button = _make_action("GhostButton", action_height,
+		func() -> void: sell_pressed.emit())
+	root.add_child(_sell_button)
+	for action in [_upgrade_button, _target_button, _sell_button]:
+		(action as Button).add_theme_font_size_override("font_size", action_font)
+
+	_module_title = UIKit.label("", "CaptionLabel")
+	root.add_child(_module_title)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 6)
+	root.add_child(column)
+	_module_row = column
+
+
+func _build_wide() -> void:
+	var root := HBoxContainer.new()
+	root.add_theme_constant_override("separation", 16)
+	add_child(root)
+
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 5)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.add_child(left)
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 10)
+	left.add_child(header)
+	header.add_child(_make_well(30.0 if not _compact else 36.0))
+	var name_box := VBoxContainer.new()
+	name_box.add_theme_constant_override("separation", 3)
+	name_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(name_box)
+	_name = _make_name(19 if not _compact else 22)
+	name_box.add_child(_name)
+	name_box.add_child(_make_level_block(false))
+	header.add_child(_make_dps(24 if not _compact else 28))
+	header.add_child(_make_close(44.0 if not _compact else 48.0))
+
+	var body_size := 13 if not _compact else 16
+	_stats = _make_wrapping_label("SmallLabel", body_size, Palette.TEXT_MUTED)
+	left.add_child(_stats)
+	_next = _make_wrapping_label("TinyLabel", body_size - 1, Palette.TEXT_MUTED)
+	left.add_child(_next)
+	_tags = _make_wrapping_label("TinyLabel", body_size - 1, Palette.TEXT_MUTED)
+	left.add_child(_tags)
+
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 8)
+	right.custom_minimum_size.x = 540.0 if not _compact else 560.0
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.add_child(right)
+	var action_height := 44.0 if not _compact else 52.0
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 8)
+	right.add_child(actions)
+	_upgrade_button = _make_action("PrimaryButton", action_height,
+		func() -> void: upgrade_pressed.emit())
+	actions.add_child(_upgrade_button)
+	_target_button = _make_action("", action_height, func() -> void: targeting_pressed.emit())
+	actions.add_child(_target_button)
+	_sell_button = _make_action("GhostButton", action_height,
+		func() -> void: sell_pressed.emit())
+	actions.add_child(_sell_button)
+	for action in [_upgrade_button, _target_button, _sell_button]:
+		(action as Button).add_theme_font_size_override("font_size", 14 if not _compact else 15)
+
+	_module_title = UIKit.label("", "CaptionLabel")
+	right.add_child(_module_title)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	right.add_child(row)
+	_module_row = row
+
+
+func _make_well(sprite_side: float) -> PanelContainer:
+	# Recessed well behind the sprite so the tower tile reads as an object, not a floating icon.
+	var well := PanelContainer.new()
+	well.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	well.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var box := StyleBoxFlat.new()
+	box.bg_color = Palette.with_alpha(Palette.BG_DEEP, 0.7)
+	box.set_corner_radius_all(10)
+	box.set_border_width_all(1)
+	box.border_color = Palette.with_alpha(Palette.LINE_HI, 0.6)
+	box.anti_aliasing = true
+	box.content_margin_left = 4
+	box.content_margin_right = 4
+	box.content_margin_top = 4
+	box.content_margin_bottom = 4
+	well.add_theme_stylebox_override("panel", box)
 	_sprite = TextureRect.new()
-	_sprite.custom_minimum_size = Vector2(30, 30) if not _compact else Vector2(42, 42)
+	_sprite.custom_minimum_size = Vector2(sprite_side, sprite_side)
 	_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	header.add_child(_sprite)
+	_sprite.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	well.add_child(_sprite)
+	return well
 
-	var name_box := VBoxContainer.new()
-	name_box.add_theme_constant_override("separation", 0)
-	name_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(name_box)
-	_name = UIKit.label("", "HeadingLabel")
-	_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_box.add_child(_name)
+
+## Single-line tower name: long Russian names (Рельсотрон) are ellipsized rather than wrapped
+## into a second line that pushed the inspector past the bottom of a 720 px viewport.
+func _make_name(font_size: int) -> Label:
+	var name_label := UIKit.label("", "HeadingLabel")
+	name_label.add_theme_font_size_override("font_size", font_size)
+	name_label.clip_text = true
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	return name_label
+
+
+func _make_level_block(small_pips: bool) -> VBoxContainer:
+	var block := VBoxContainer.new()
+	block.add_theme_constant_override("separation", 4)
+	block.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	block.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	block.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_level_pips = HBoxContainer.new()
-	_level_pips.add_theme_constant_override("separation", 4)
-	name_box.add_child(_level_pips)
+	_level_pips.add_theme_constant_override("separation", 6)
+	block.add_child(_level_pips)
+	_pips = LevelPips.new()
+	# Shorter bars in the narrow side column so well + pips + DPS fit 184 px of content.
+	_pips.bar_width = 13.0 if small_pips else 20.0
+	_pips.bar_gap = 3.0 if small_pips else 4.0
+	_level_pips.add_child(_pips)
+	_module_tag = UIKit.label("", "CaptionLabel")
+	_module_tag.add_theme_color_override("font_color", Palette.ACCENT)
+	_module_tag.clip_text = true
+	_module_tag.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	block.add_child(_module_tag)
+	return block
 
-	var close := UIKit.icon_button("close", Palette.TEXT_MUTED, func() -> void: closed.emit(),
-		40 if not _narrow else 44)
-	header.add_child(close)
 
-	# --- stats line ---------------------------------------------------------------------------
+## DPS readout: big number + tracked caption on one baseline ("22 DPS"). The caption is what
+## tells the player the big figure is damage per second; the number never appears bare.
+func _make_dps(value_size: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.size_flags_horizontal = Control.SIZE_SHRINK_END
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dps = UIKit.label("", "NumberLabel")
-	_dps.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if not _narrow \
-		else HORIZONTAL_ALIGNMENT_LEFT
-	root.add_child(_dps)
-	_stats = UIKit.label("", "SmallLabel")
-	_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	root.add_child(_stats)
-	_next = UIKit.label("", "TinyLabel")
-	_next.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	root.add_child(_next)
-	_tags = UIKit.label("", "TinyLabel")
-	_tags.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	root.add_child(_tags)
-
-	# --- actions ------------------------------------------------------------------------------
-	# Explicit `Container` type: the ternary mixes HBox and VBox, and inferring the type from
-	# it makes the variable Variant — GDScript's inference-on-Variant warning is a hard error
-	# at load time in exported builds, which took hud.gd and game_screen.gd down with this
-	# script's compile failure (the player-reported crash on entering a level).
-	var actions: Container = HBoxContainer.new() if not _narrow else VBoxContainer.new()
-	actions.add_theme_constant_override("separation", 8)
-	root.add_child(actions)
-
-	_upgrade_button = UIKit.button("", "PrimaryButton", func() -> void: upgrade_pressed.emit())
-	_upgrade_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	actions.add_child(_upgrade_button)
-
-	_target_button = UIKit.button("", "", func() -> void: targeting_pressed.emit())
-	_target_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	actions.add_child(_target_button)
-
-	_sell_button = UIKit.button("", "GhostButton", func() -> void: sell_pressed.emit())
-	_sell_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	actions.add_child(_sell_button)
-
-	# --- modules ------------------------------------------------------------------------------
-	_module_title = UIKit.label("", "TinyLabel")
-	root.add_child(_module_title)
-	if _narrow:
-		var column := VBoxContainer.new()
-		column.add_theme_constant_override("separation", 8)
-		root.add_child(column)
-		_module_row = column
-	else:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		root.add_child(row)
-		_module_row = row
+	_dps.add_theme_font_size_override("font_size", value_size)
+	row.add_child(_dps)
+	_dps_caption = UIKit.label("", "CaptionLabel")
+	_dps_caption.size_flags_vertical = Control.SIZE_SHRINK_END
 	if _compact:
-		_name.add_theme_font_size_override("font_size", 22)
-		_stats.add_theme_font_size_override("font_size", 16)
-		_next.add_theme_font_size_override("font_size", 14)
-		_tags.add_theme_font_size_override("font_size", 14)
-		_dps.add_theme_font_size_override("font_size", 20)
+		_dps_caption.add_theme_font_size_override("font_size", 11)
+	row.add_child(_dps_caption)
+	return row
+
+
+func _make_close(side: float) -> Button:
+	var close := UIKit.icon_button("close", Palette.TEXT_MUTED, func() -> void: closed.emit(), side)
+	close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	close.tooltip_text = Loc.t("common.close")
+	return close
+
+
+func _make_action(variation: String, height: float, callback: Callable) -> Button:
+	var button := UIKit.button("", variation, callback)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size.y = height
+	# Long localized labels ("Приоритет: Первый") truncate with an ellipsis rather than widening
+	# the whole dock past its reservation.
+	button.clip_text = true
+	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	return button
+
+
+func _make_wrapping_label(variation: String, font_size: int, color: Color) -> Label:
+	var label := UIKit.label("", variation)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	return label
 
 
 func _rebuild() -> void:
@@ -158,38 +297,37 @@ func refresh(tower: Tower, gold: int) -> void:
 	_sprite.texture = load("res://assets/sprites/towers/%s.png" % String(def.get("sprite", "")))
 	_name.text = Loc.t(String(def.get("name_key", "")))
 
-	for child in _level_pips.get_children():
-		# Detach before freeing: queue_free() alone leaves the old pips in the row until the
-		# end of the frame, so every refresh stacked the new pips next to the stale ones.
-		_level_pips.remove_child(child)
-		child.queue_free()
-	for i in range(TowerStats.MAX_LEVEL):
-		var filled := i < tower.level
-		var pip := Glyph.of("star" if filled else "minus", 11,
-			Palette.GOLD if filled else Palette.TEXT_DIM)
-		_level_pips.add_child(pip)
+	_pips.level = tower.level
+	_pips.queue_redraw()
+	_module_tag.visible = tower.module != ""
 	if tower.module != "":
 		var module_def: Dictionary = TowerStats.modules(def).get(tower.module, {})
-		var tag := UIKit.label("· " + Loc.t(String(module_def.get("name_key", ""))), "TinyLabel")
-		tag.add_theme_color_override("font_color", Palette.ACCENT)
-		_level_pips.add_child(tag)
+		_module_tag.text = "· %s" % Loc.t(String(module_def.get("name_key", "")))
 
-	_dps.text = "%d %s" % [roundi(TowerStats.dps(stats)), Loc.t("tower.dps")]
-	_dps.add_theme_color_override("font_color", Palette.ACCENT if not tower.is_aura() else Palette.HEAL)
-
+	# DPS is a bare number with an explicit caption so the big figure always says what it
+	# measures (the old panel printed "22 DPS" as one oversized label squeezed by the close
+	# button). Support towers show their aura bonus instead of a meaningless 0 DPS.
 	if tower.is_aura():
-		_stats.text = "%s +%d%% · %s %d" % [
-			Loc.t("tower.stat.aura"), roundi(float(stats.get("aura_rate", 0.0)) * 100.0),
-			Loc.t("tower.stat.range"), roundi(float(stats.get("aura_range", 0.0))),
-		]
+		_dps.text = "+%d%%" % roundi(float(stats.get("aura_rate", 0.0)) * 100.0)
+		_dps_caption.text = Loc.t("tower.stat.aura").to_upper()
+		_dps.add_theme_color_override("font_color", Palette.HEAL)
+		_stats.text = "%s %d" % [Loc.t("tower.stat.range"),
+			roundi(float(stats.get("aura_range", 0.0)))]
 	else:
+		_dps.text = "%d" % roundi(TowerStats.dps(stats))
+		_dps_caption.text = Loc.t("tower.dps").to_upper()
+		_dps.add_theme_color_override("font_color", Palette.ACCENT)
 		_stats.text = "%s %d · %s %.1f/s · %s %.1f" % [
 			Loc.t("tower.stat.damage"), roundi(float(stats.get("damage", 0.0))),
 			Loc.t("tower.stat.rate"), float(stats.get("fire_rate", 0.0)),
 			Loc.t("tower.stat.range"), float(stats.get("range", 0.0)),
 		]
+	_stats.add_theme_color_override("font_color", Palette.TEXT_MUTED)
+	if tower.is_aura():
+		_stats.add_theme_color_override("font_color", Palette.TEXT_MUTED)
 	_tags.text = _describe_tags(stats)
 	_next.text = _describe_next(tower)
+	_next.visible = _next.text != ""
 
 	# Upgrade / max level
 	if tower.can_upgrade():
@@ -208,9 +346,10 @@ func refresh(tower: Tower, gold: int) -> void:
 	_module_title.visible = not options.is_empty()
 	_module_row.visible = not options.is_empty()
 	for child in _module_row.get_children():
+		_module_row.remove_child(child)
 		child.queue_free()
 	if not options.is_empty():
-		_module_title.text = Loc.t("tower.choose_module")
+		_module_title.text = Loc.t("tower.choose_module").to_upper()
 		for module_id in options.keys():
 			var module_def: Dictionary = options[module_id]
 			var label := "%s · %d\n%s" % [
@@ -223,11 +362,11 @@ func refresh(tower: Tower, gold: int) -> void:
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			button.custom_minimum_size.y = 56 if not _compact else 72
 			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			button.add_theme_font_size_override("font_size", 13 if not _compact else 15)
+			button.add_theme_font_size_override("font_size", 12 if not _compact else 15)
 			_module_row.add_child(button)
 
 
-## "Next: +dmg · +rate" — the player should never have to guess what an upgrade buys.
+## "→ Damage +5 · Rate +0.2" — the player should never have to guess what an upgrade buys.
 func _describe_next(tower: Tower) -> String:
 	if not tower.can_upgrade():
 		return ""
@@ -269,3 +408,31 @@ func _describe_tags(stats: Dictionary) -> String:
 
 func current_tower() -> Tower:
 	return _tower
+
+
+## Three short bars under the tower name: filled = current level. Replaces the row of star
+## glyphs, which read as "rating" rather than "level".
+class LevelPips:
+	extends Control
+	const BAR_WIDTH := 20.0
+	const BAR_HEIGHT := 5.0
+	const BAR_GAP := 4.0
+
+	var level := 1
+	var maximum := TowerStats.MAX_LEVEL
+	var bar_width := BAR_WIDTH
+	var bar_gap := BAR_GAP
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(bar_width * maximum + bar_gap * (maximum - 1),
+			BAR_HEIGHT + 4.0)
+
+	func _draw() -> void:
+		var y := (size.y - BAR_HEIGHT) * 0.5
+		for i in range(maximum):
+			var box := StyleBoxFlat.new()
+			box.bg_color = Palette.GOLD if i < level else Palette.SURFACE_HI
+			box.set_corner_radius_all(int(BAR_HEIGHT * 0.5))
+			box.anti_aliasing = true
+			draw_style_box(box, Rect2(float(i) * (bar_width + bar_gap), y, bar_width, BAR_HEIGHT))
