@@ -31,8 +31,8 @@ makes a modern tower defense work is here, and nothing that does not.
 |---|---|
 | **Platforms** | Android (phone/tablet, landscape), Windows, Linux, and Web |
 | **Engine** | Godot 4.7 (GDScript, Compatibility renderer — one rendering path on every target) |
-| **Code** | ~9,500 lines of typed GDScript (`src/`, 9,532 at this commit) + JSON content, no plugins or addons |
-| **Tests** | 225 unit assertions, a level smoke test, UI screen tests, and an autoplay balance harness |
+| **Code** | ~9,500 lines of typed GDScript (`src/`, 9,549 at this commit) + JSON content, no plugins or addons |
+| **Tests** | 268 unit assertions, a level smoke test, UI screen tests, and a deterministic autoplay balance harness (3 difficulties) |
 | **Licence** | Code MIT · Art, SFX CC0 (Kenney) · Font OFL (Inter) · Music generated (CC0) |
 
 ## Features
@@ -148,19 +148,26 @@ are read from environment variables (see `.github/workflows/ci.yml`).
 ## Tests
 
 ```bash
-# 225 assertions over the engine-free core: pathing, placement, targeting, damage,
-# economy curves, wave plans, localisation completeness, save/load + migration.
+# 268 assertions over the engine-free core: pathing, placement, targeting, damage,
+# economy curves, fire-rate cooldown carry-over, wave plans, localisation completeness,
+# save/load + migration, high-contrast marker rules, achievements, profile import/reset.
 godot --headless --path . res://tests/test_core.tscn
 
-# Boots the real level scene, builds towers, plays a wave: catches wiring/runtime errors.
+# Boots the real level scene, builds towers, plays a wave: catches wiring/runtime errors
+# (tower inspector, cancel zones, module chooser, live colour-blind markers, Esc modals).
 godot --headless --path . res://tests/smoke_level.tscn
 
-# Balance regression: a scripted "competent player" must clear every level on Normal
-# (and reach the endgame on Hard). Uses a fixed timestep so runs are comparable.
+# Balance gate: a scripted "competent player" plays every mission at a fixed simulation step
+# (fixed fps + seeded RNG + time scale -> no wall-clock time decides an outcome).
+#   Easy/Normal: every campaign mission must be CLEARED and Endless must clear 10 waves alive.
+#   Hard:        every mission must clear 12 of 15 waves alive (the endgame).
+#   DEFEAT and TIMEOUT (simulation-time horizon) fail; a wall-clock watchdog only aborts as a
+#   harness error. A per-mission table (result, waves, lives, sim time, tower mix) is printed.
 godot --headless --fixed-fps 480 --path . res://tests/autoplay.tscn -- --difficulty=1
 ```
 
-`tools/test.sh` runs all three. CI runs them on every push.
+`tools/test.sh` runs the unit, smoke and UI-screen tests and then the autoplay gate for
+difficulties 0, 1 and 2. CI runs them on every push.
 
 ## How the project is organised
 
@@ -221,7 +228,8 @@ No asset requires attribution — credits are given because it is the decent thi
 
 Issues and pull requests are welcome. Please run `tools/test.sh` before pushing; the autoplay
 harness is the guard rail for balance changes, so a PR that retunes waves should show it
-still green (and ideally explain what the new numbers do to the lives-remaining curve).
+still green (and ideally explain what the new numbers do to the per-mission summary table
+the harness prints: result, waves, lives, simulation time and tower mix).
 Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for conventions.
 
 ## Roadmap

@@ -7,7 +7,7 @@
 Every gameplay rule — pathing, placement, targeting, damage, economy, wave composition,
 persistence, localisation — is a plain `RefCounted` or `static` class that operates on
 dictionaries and vectors. Nodes exist only to *draw* those results and to relay input. This
-single constraint buys the entire test strategy: 257 assertions run headlessly in ~200 ms, no
+single constraint buys the entire test strategy: 268 assertions run headlessly in ~200 ms, no
 scene has to be booted, and a balance change can be validated before it is ever rendered.
 
 The second rule is that **content lives in `data/`, not in code.** A tower, an enemy or a wave
@@ -46,7 +46,7 @@ API of `GameScreen` and reacts to signals.
 |---|---:|---|
 | `core/game_data.gd` | 165 | Loads `data/*.json` once, validates it (fail loudly, not silently), exposes typed accessors |
 | `core/balance.gd` | 113 | Every global tuning curve and difficulty preset, in one reviewable place |
-| `core/tower_stats.gd` | 141 | Resolves tower definition + level + module + beacon auras → final derived stats |
+| `core/tower_stats.gd` | 153 | Resolves tower definition + level + module + beacon auras → final derived stats; `next_cooldown()` (fire-rate carry-over arithmetic) |
 | `core/path_model.gd` | 84 | Waypoint walking with **leftover-distance carry** between segments; corner-cut air route |
 | `core/build_grid.gd` | 186 | Marks path/reserved cells, `can_place()` returning a **reason key** rather than a bool, and `air_route()` (the fliers' shortcut corridor) |
 | `core/targeting.gd` | 139 | Five priorities (first/last/closest/strongest/weakest) over a pre-filtered candidate list |
@@ -60,7 +60,7 @@ API of `GameScreen` and reacts to signals.
 | `game/game_screen.gd` | 1195 | The level controller: wires everything, owns the public API the tests drive, drives onboarding, opens the module chooser modal |
 | `game/tutorial.gd` | 103 | First-run onboarding stepper: context-driven tips with per-step completion conditions |
 | `game/enemy.gd` | 309 | Movement along the path, status effects, menders, splitting, leak handling; high-contrast health bar + class/status cue badges in colorblind mode |
-| `game/tower.gd` | 208 | Cooldown, targeting query, fire → projectile/beam/chain, aura application; selection brackets and square/ring level pips in colorblind mode |
+| `game/tower.gd` | 213 | Cooldown (carries the frame overshoot via `TowerStats.next_cooldown`; idle towers drop the debt), targeting query, fire → projectile/beam/chain, aura application; selection brackets and square/ring level pips in colorblind mode |
 | `game/projectile.gd` | ~110 | Homing or ballistic travel, impact, splash and chain resolution |
 | `game/board.gd` | 252 | Draws terrain/path/grid procedurally (grout-seam tiles, slate road, spawn/goal gates), maps screen ⇄ cell, decorations, check/cross placement badge in colorblind mode |
 | `game/wave_director.gd` | 140 | Countdown, early call, spawn scheduling, wave completion detection |
@@ -100,10 +100,16 @@ shorter than the previous wave's downtime at higher difficulties); calling early
 - One `_process(delta)` per subsystem, each clamping `delta` to `MAX_DELTA` (100 ms) so a
   phone waking from sleep cannot teleport enemies through the board.
 - Simulation order is fixed: **director → enemies → towers → projectiles → effects → HUD**.
-- Cooldowns are decremented by `delta` and accumulate leftover time, so fire rate is not
-  quantised to the frame rate.
-- `Balance.FIXED_TICK` and the autoplay harness's `--fixed-fps 480` make the balance
-  regression reproducible run-to-run; the harness is the only place frame timing is faked.
+- Cooldowns are decremented by `delta`; the overshoot of the frame that fires is carried into
+  the next interval (`TowerStats.next_cooldown`), so the average fire rate equals the data
+  value at any frame rate (the old `_cooldown = 1 / rate` quantised every shot up to the next
+  frame: 2.4/s became 2.31/s at 30 fps and 4.8/s became 4.30/s). An idle tower drops the debt
+  and the carry is capped at one interval, so a weapon faster than the frame rate can never
+  bank a burst.
+- `--fixed-fps 480` plus a seeded RNG make the autoplay regression reproducible run-to-run:
+  the harness sets `Engine.time_scale = 16` (1/30 s steps at 480 fixed fps, inside the
+  0.1 s `MAX_DELTA` clamp) so the whole three-difficulty gate runs in about 4–5 minutes
+  without changing any rule. The harness is the only place frame timing is faked.
 - Tower/enemy counts are capped (`MAX_ENEMIES = 140`) and FX/damage numbers are pooled, so
   worst-case late waves do not allocate.
 
@@ -194,9 +200,9 @@ Every UI decision below is tied to a measurable constraint, not to taste:
 
 | Harness | What it protects |
 |---|---|
-| `tests/test_core.tscn` | Rules: pathing carry-over, placement reasons, targeting order, damage maths, economy monotonicity, JSON/l10n parity (every key referenced actually exists in both languages), save round-trip + migration, **save export/import**, **achievement unlock logic**, **high-contrast marker rules** (`Markers.*`: every special enemy class gets a non-colour cue, statuses in order, styles when on/off), boolean-setting sanitising, App profile import/reset clearing and rebuilding the in-memory achievement set (the developer's profile is restored afterwards) |
+| `tests/test_core.tscn` | Rules: pathing carry-over, air-route shortcuts, placement reasons, targeting order, damage maths, economy monotonicity, **cooldown carry-over arithmetic** (`TowerStats.next_cooldown`: exact shots per second at 30/60 fps, idle debt reset, one-shot-per-frame cap), JSON/l10n parity (every key referenced actually exists in both languages), save round-trip + migration, **save export/import**, **achievement unlock logic**, **high-contrast marker rules** (`Markers.*`: every special enemy class gets a non-colour cue, statuses in order, styles when on/off), boolean-setting sanitising, App profile import/reset clearing and rebuilding the in-memory achievement set (the developer's profile is restored afterwards) |
 | `tests/smoke_level.tscn` | Wiring: the real level scene boots, towers can be placed on legal cells and are refused on illegal ones *with the right reason key*, selecting a tower opens the inspector (and hides the build bar, closing restores it), build mode stays armed with a visible cancel control after placing, an armed ability is disarmed by an off-board tap without spending its cooldown (and fires on a board tap), toggling `colorblind_mode` live adds/removes the HUD's marker cue, the max-level module action opens the chooser modal (cancel leaves the tower untouched, picking an option installs it), prep countdown ticks keep the boss warning, Esc dismisses the pause modal, 80 s of simulation runs without errors |
-| `tests/autoplay.tscn` | Balance: a scripted competent player plays every mission (8 campaign + Endless) at the selected difficulty (run for 0/1/2 by `tools/test.sh`). A level fails only when its lives are drained; the 60 s per-level wall-clock `REAL_TIMEOUT` reports `TIMEOUT` without failing. Runs at a fixed timestep so numbers are comparable across commits |
+| `tests/autoplay.tscn` | Balance gate: a scripted competent player plays every mission (8 campaign + Endless) at the selected difficulty (run for 0, 1 and 2 by `tools/test.sh`). The outcome is decided in simulation time only: fixed 1/30 s steps (`--fixed-fps 480` + `time_scale 16`), seeded RNG, a simulation-time horizon per level (1000 s campaign / 700 s Endless). **Easy and Normal** require every campaign mission CLEARED and Endless at 10 cleared waves alive; **Hard** requires 12 of 15 waves cleared alive per mission. `DEFEAT`, `TIMEOUT` and `ABORTED` all fail; the wall-clock watchdog (`300 s` per level / `1800 s` total) only aborts as a harness error and is never reported as a game result. The harness prints a per-mission table (result, waves, lives, sim seconds, towers, upgrades, modules, tower mix, PASS/FAIL), restores the developer's profile afterwards, and takes about 4–5 minutes for all three difficulties |
 
 The screenshots in `docs/screenshots/` are produced by `tools/screenshot.tscn` (windowed,
 or under `xvfb-run` on CI) at 1280×720, with the phone shot taken from a resized 1170×540

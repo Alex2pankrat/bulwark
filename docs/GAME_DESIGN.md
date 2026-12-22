@@ -38,12 +38,26 @@ Supporting rules that keep it honest:
   towers degrade gracefully instead of becoming useless.
 - **Speed creeps ×1.006/wave** with a ×1.25 cap, so late waves feel urgent but never unfair.
 
-The harness (`tests/autoplay.tscn`) plays every mission with a scripted competent player at
-the chosen difficulty. On Normal and Hard a level fails only when its lives are drained
-inside the 60 s per-level wall-clock budget (`REAL_TIMEOUT`); a timeout is reported but is
-not a defeat. The design target stays: a competent player clears the eight campaign missions
-on Normal with lives to spare, and a clean run of a mission ends with 18–20 lives and
-3 stars. Endless runs in the same harness pass (it can only time out, never be "cleared").
+The harness (`tests/autoplay.tscn`) is the balance gate. It plays every mission with a scripted
+competent player at a fixed 1/30 s simulation step with a seeded RNG — no wall-clock time can
+decide an outcome:
+
+- **Easy and Normal** — every campaign mission must be CLEARED (all 15 waves, lives > 0) and
+  Endless must clear 10 waves alive.
+- **Hard** — every mission must clear 12 of 15 waves alive (the endgame).
+- `DEFEAT`, `TIMEOUT` (still alive when the simulation-time horizon runs out) and `ABORTED`
+  (wall-clock watchdog — a harness error, never a game result) all fail.
+
+The scripted player builds a planned 16-tower board (4 pulse, 4 cannon, 1 frost, 3 arc,
+4 rail — saving up for each planned tower instead of substituting a cheaper one), spends only
+surplus gold on upgrades, puts rails on `strongest`, bombs the densest cluster with Airstrike
+and Overclocks with 6+ enemies on screen. Measured with that player at the time of writing:
+Easy and Normal clear all eight campaign missions and wave 10 of Endless with full lives, and
+Hard clears 12 waves on every mission with full lives — i.e. a competent player 3-stars every
+Normal mission. That is the measured baseline; the earlier "12–16 lives" tension came from a
+weaker script that fell back to pulse towers whenever a pricier tower was unaffordable. If a
+future retune wants Normal to bite, that is a balance decision to make deliberately, against
+this table.
 
 ## Towers
 
@@ -135,8 +149,9 @@ Two active tools on cooldowns, so a bad moment has an answer that is not just "b
 | **Airstrike** | 34 s | tap a point: 240 explosive damage in a 2.3-cell radius (splash falls off to 45 % at the edge) |
 | **Overclock** | 38 s | all towers fire at ×1.7 rate for 6 s — no targeting needed, best saved for a boss wave |
 
-Both are optional — the mission is winnable without ever pressing them (the autoplay harness
-never does), which keeps them as expression rather than a requirement.
+No wave is designed to require them, which keeps them as expression rather than a
+requirement; the autoplay harness uses them greedily (Airstrike on the densest cluster,
+Overclock with 6+ enemies on screen) and its baseline therefore assumes they are pressed.
 
 ## Feedback and game feel
 

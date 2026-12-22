@@ -39,14 +39,17 @@ screens want the same thing, it belongs there rather than being copy-pasted.
 
 ## Changing balance
 
-The autoplay harness is the contract: a scripted competent player must still clear all three
-missions on Normal. If your change moves the difficulty, run
+The autoplay harness is the contract: a scripted competent player must still clear every
+campaign mission on Normal (plus 10 Endless waves) and reach 12 cleared waves on every mission
+on Hard. `TIMEOUT` and `DEFEAT` both fail; the outcome is decided in simulation time, never by
+wall-clock. If your change moves the difficulty, run
 
 ```bash
 godot --headless --fixed-fps 480 --path . res://tests/autoplay.tscn -- --difficulty=1
 ```
 
-and include the new `lives X/20` line in the PR description. If you change a curve, update
+and include the new per-mission summary table (result, waves, lives, sim time, tower mix) in
+the PR description. If you change a curve, update
 `docs/GAME_DESIGN.md` in the same commit — the table there is the design record, not decoration.
 
 ## Commits and PRs
