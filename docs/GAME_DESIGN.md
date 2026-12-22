@@ -38,9 +38,12 @@ Supporting rules that keep it honest:
   towers degrade gracefully instead of becoming useless.
 - **Speed creeps ×1.006/wave** with a ×1.25 cap, so late waves feel urgent but never unfair.
 
-The result the harness enforces: a scripted competent player wins all six missions on Normal
-with 12–14 of 20 lives remaining. Comfortable, not trivial — a real player who builds well
-finishes with ~18 lives and 3 stars.
+The harness (`tests/autoplay.tscn`) plays every mission with a scripted competent player at
+the chosen difficulty. On Normal and Hard a level fails only when its lives are drained
+inside the 60 s per-level wall-clock budget (`REAL_TIMEOUT`); a timeout is reported but is
+not a defeat. The design target stays: a competent player clears the eight campaign missions
+on Normal with lives to spare, and a clean run of a mission ends with 18–20 lives and
+3 stars. Endless runs in the same harness pass (it can only time out, never be "cleared").
 
 ## Towers
 
@@ -92,9 +95,10 @@ same towers hit everything".
 
 ## Waves and missions
 
-Fifteen waves per mission, authored as groups with `start` offsets and spawn `interval`, so
-pressure arrives in overlapping pulses rather than a single stream. Composition is the teaching
-tool:
+Fifteen waves per campaign mission — the Endless level has one seed wave and then generates
+waves forever (`WavePlan.endless_wave()`) — authored as groups with `start` offsets and
+spawn `interval`, so pressure arrives in overlapping pulses rather than a single stream.
+Composition is the teaching tool:
 
 - **Waves 1–3** — grunts only. Learn placement and the economy.
 - **Waves 4–5** — first runners → your towers need to actually reach the road.
@@ -105,15 +109,22 @@ tool:
 
 | Mission | Start gold | Lives | Prep | HP mult | Total spawns | Twist |
 |---|---:|---:|---:|---:|---:|---|
-| **01 · Outpost** | 300 | 20 | 18 s | 1.00 | 200 | a long switchback — teaches tower placement |
+| **01 · First Light** | 300 | 20 | 18 s | 1.00 | 200 | a long switchback — teaches tower placement |
 | **02 · Crossroads** | 320 | 20 | 16 s | 1.04 | 204 | two tight S-bends: cannons shine, rails get long sightlines |
 | **03 · The Narrows** | 340 | 20 | 15 s | 1.09 | 239 | heaviest traffic, most flyers — anti-air tax is real |
 | **04 · The Switchback** | 400 | 20 | 15 s | 1.12 | 239 | zig-zag corridor: every bend is a natural kill zone |
 | **05 · The Divide** | 440 | 20 | 15 s | 1.14 | 239 | two long legs meeting at a knife-edge crossing |
 | **06 · The Gauntlet** | 480 | 20 | 15 s | 1.16 | 239 | the hardest HP curve yet — attrition and upgrades win here |
+| **07 · The Labyrinth** | 520 | 20 | 16 s | 1.24 | 320 | four long runs and no shortcuts — cover every bend |
+| **08 · The Citadel** | 560 | 20 | 17 s | 1.32 | 389 | the final hold: two bosses and the longest route |
+| **Endless** (mode `endless`) | 600 | 25 | 16 s | 0.92 | 14 + generated | survival: waves escalate forever, a boss every 10 waves, no star rating, best wave saved |
 
 Difficulty modifies HP, income and lives: **Easy** ×0.82 HP, ×1.15 gold, 25 lives, 3 % interest ·
-**Normal** ×1.0/×1.0, 20 lives, 5 % · **Hard** ×1.18 HP, ×0.95 gold, 15 lives, 4 %.
+**Normal** ×1.0/×1.0, 20 lives, 5 % · **Hard** ×1.18 HP, ×0.95 gold, 15 lives, 4 %. The
+`hp_mult` column is the per-mission multiplier applied on top of the difficulty's HP factor;
+the `lives` column is the level's authored value, used only when the difficulty's lives is
+not set (`Balance.difficulty_config()` returns 25/20/15 for Easy/Normal/Hard, so those win in
+practice).
 
 ## Abilities
 
@@ -140,6 +151,7 @@ game is fully playable with all motion off, which is also why "reduce motion" ex
 - **No mazing/path-blocking.** Towers stand on buildable cells; the route is fixed. Mazing is a
   great mechanic but it makes a 14×10 board a puzzle game, and it does not read on a phone.
 - **No loot boxes, no ads, no energy timers, no IAP.** The whole game is the content.
-- **No procedural maps.** Six hand-tuned missions beat infinite random ones at this scale —
-  and the harness can only guarantee balance for authored content.
+- **No procedural maps.** Eight hand-tuned missions (plus the Endless gauntlet, which reuses
+  one authored map) beat infinite random ones at this scale — and the harness can only
+  guarantee balance for authored content.
 - **No PvP or online anything.** Zero permissions, zero network calls, works offline forever.

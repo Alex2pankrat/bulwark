@@ -1,8 +1,9 @@
 # Bulwark
 
 **A minimalist tower defense for Android and desktop.**
-Flat, high-contrast art. Six towers, seven enemy types, fifteen waves per mission, six
-missions. One small, readable codebase — built to be forked.
+Flat, high-contrast art. Six towers, seven enemy types, fifteen waves per campaign
+mission, eight missions plus an Endless gauntlet. One small, readable codebase — built
+to be forked.
 
 <p align="center">
   <img src="docs/screenshots/game-wave.jpg" alt="Bulwark gameplay" width="820">
@@ -30,7 +31,7 @@ makes a modern tower defense work is here, and nothing that does not.
 |---|---|
 | **Platforms** | Android (phone/tablet, landscape), Windows, Linux, and Web |
 | **Engine** | Godot 4.7 (GDScript, Compatibility renderer — one rendering path on every target) |
-| **Code** | ~5,000 lines of typed GDScript + JSON content, no plugins or addons |
+| **Code** | ~9,500 lines of typed GDScript (`src/`, 9,532 at this commit) + JSON content, no plugins or addons |
 | **Tests** | 225 unit assertions, a level smoke test, UI screen tests, and an autoplay balance harness |
 | **Licence** | Code MIT · Art, SFX CC0 (Kenney) · Font OFL (Inter) · Music generated (CC0) |
 
