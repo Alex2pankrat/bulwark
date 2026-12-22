@@ -434,10 +434,12 @@ func place_tower(tower_id: String, cell: Vector2i) -> String:
 	_fx.dust(tower.position, Palette.CELL_BUILDABLE)
 	Audio.play_sfx("build", -4.0, randf_range(0.95, 1.05))
 	_hud.set_gold(gold)
-	# Placing several towers in a row is the common case, so the mode stays armed — but the build
-	# bar comes back now that the player is no longer reaching for a tile under it.
+	# Placing several towers in a row is the common case, so the mode stays armed — and the
+	# explicit cancel control stays visible for exactly as long as the mode is armed (hiding
+	# it here left the player placing paid towers on every tap with no visible way out, and
+	# made the dock jump as the cancel row appeared and vanished).
 	_hud.set_selected_tower(_build_mode)
-	_hud.set_build_mode_active(false)
+	_hud.set_build_mode_active(_build_mode != "")
 	return ""
 
 
@@ -898,7 +900,9 @@ func _on_prep_started(wave_index: int, seconds: float) -> void:
 
 
 func _on_prep_remaining(wave_index: int, seconds_left: float) -> void:
-	_hud.set_prep(seconds_left, wave_index + 1)
+	# Only the countdown ticks here. Re-running set_prep() every tick used to reset the hint
+	# line, wiping the "Boss incoming" warning about 0.1 s after it appeared.
+	_hud.update_prep(seconds_left)
 
 
 func _on_call_wave() -> void:
@@ -1063,6 +1067,9 @@ func _open_pause() -> void:
 			App.goto_scene(App.LEVEL_SELECT_SCENE)))
 	overlay.focus_default()
 	_overlay = overlay
+	# Esc / gamepad B closes the pause dialog exactly like "Resume" (it used to be a dead key
+	# while paused: GameScreen ignores input while an overlay is up, and nothing handled it).
+	overlay.dismissible = true
 	overlay.dismissed.connect(_resume)
 
 
@@ -1076,6 +1083,7 @@ func _open_settings_overlay() -> void:
 	overlay.add_custom(panel)
 	overlay.add_button(Loc.t("common.back"), "PrimaryButton",
 		func() -> void: overlay.close())
+	overlay.dismissible = true
 	overlay.dismissed.connect(_resume)
 	overlay.focus_default()
 	_overlay = overlay

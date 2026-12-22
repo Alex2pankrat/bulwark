@@ -69,7 +69,10 @@ func _sanitise(key: String, value: Variant) -> Variant:
 		"language":
 			var lang := String(value)
 			return lang if LANGUAGES.has(lang) else DEFAULTS["language"]
-		"damage_numbers", "reduce_motion", "grid_overlay", "colorblind_mode", "tutorial_seen":
+		"damage_numbers", "reduce_motion", "grid_overlay", "colorblind_mode", "tutorial_seen", "perf_overlay":
+			# Every boolean setting goes through this list: a key that is missing here (the
+			# performance overlay used to be) keeps whatever type the save file had, so a
+			# string like "false" read as truthy.
 			return bool(value)
 		_:
 			return value

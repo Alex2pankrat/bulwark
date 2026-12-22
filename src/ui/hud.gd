@@ -86,6 +86,9 @@ var _disposables: Array[Control] = []
 var _selected_tower_id := ""
 var _wave_total: int = 1
 var _endless := false
+## True while the hint line under the prep countdown is owned by something else (a boss
+## warning from `set_preview`, or `set_hint`), so the 10 Hz countdown ticks do not erase it.
+var _hint_locked := false
 var _compact := false
 var _side_mode := true
 var _insets := Vector4.ZERO
@@ -506,13 +509,22 @@ func set_speed(multiplier: int) -> void:
 
 func set_prep(seconds_left: float, wave_number: int) -> void:
 	_status_panel.visible = true
-	_status_label.text = "%s %d" % [Loc.t("game.calling_in"), int(ceil(maxf(0.0, seconds_left)))]
-	_status_hint.text = "+%d %s · %s" % [
-		Balance.early_call_bonus(seconds_left), Loc.t("hud.gold"), Loc.t("game.wave_bonus")]
-	_status_hint.add_theme_color_override("font_color", Palette.GOLD)
 	_call_button.visible = true
 	_call_button.text = "%s %d" % [Loc.t("game.call_now"), wave_number]
+	_hint_locked = false
+	update_prep(seconds_left)
 	set_wave(wave_number - 1)
+
+
+## Countdown-tick refresh (called ~10x/s while the prep timer runs): updates the countdown
+## and the live early-call bonus, but never touches a hint that a boss warning owns.
+func update_prep(seconds_left: float) -> void:
+	var left := maxf(0.0, seconds_left)
+	_status_label.text = "%s %d" % [Loc.t("game.calling_in"), int(ceil(left))]
+	if not _hint_locked:
+		_status_hint.text = "+%d %s · %s" % [
+			Balance.early_call_bonus(left), Loc.t("hud.gold"), Loc.t("game.wave_bonus")]
+		_status_hint.add_theme_color_override("font_color", Palette.GOLD)
 
 
 func set_wave_running(wave_number: int) -> void:
@@ -547,10 +559,12 @@ func set_preview(entries: Array[Dictionary]) -> void:
 		item.add_child(count)
 		_preview_row.add_child(item)
 	if boss:
+		_hint_locked = true
 		_status_hint.text = Loc.t("game.boss_incoming")
 		_status_hint.add_theme_color_override("font_color", Palette.DANGER)
 	else:
-		_status_hint.add_theme_color_override("font_color", Palette.TEXT_DIM)
+		_hint_locked = false
+		_status_hint.add_theme_color_override("font_color", Palette.GOLD)
 
 
 func refresh_affordability(gold: int) -> void:
@@ -575,6 +589,10 @@ func set_build_mode_active(active: bool) -> void:
 func show_tower_panel(tower: Tower, gold: int) -> void:
 	_build_mode_active = false
 	_cancel_button.visible = false
+	# This flag is the single source of truth for "inspector open" (`_update_slots` reads it
+	# back): without setting it here the panel was refreshed but never shown, so selecting a
+	# tower only drew its range ring and the upgrade/sell/targeting controls were unreachable.
+	_tower_panel.visible = true
 	_tower_panel.refresh(tower, gold)
 	_update_slots()
 	set_selected_tower("")
@@ -583,6 +601,11 @@ func show_tower_panel(tower: Tower, gold: int) -> void:
 func hide_tower_panel() -> void:
 	_tower_panel.visible = false
 	_update_slots()
+
+
+## True while the armed-build cancel control is shown (used by the smoke test).
+func is_build_mode_active() -> bool:
+	return _build_mode_active and _cancel_button.visible
 
 
 func update_tower_panel(tower: Tower, gold: int) -> void:
@@ -623,6 +646,7 @@ func toast(message: String, color: Color = Palette.TEXT) -> void:
 
 
 func set_hint(text: String) -> void:
+	_hint_locked = text != ""
 	if text == "":
 		_status_hint.text = ""
 		return

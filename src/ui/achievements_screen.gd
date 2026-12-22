@@ -21,7 +21,10 @@ func _build() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(scroll)
 
-	var grid := GridContainer.new()
+	# HFlowContainer, not GridContainer: a GridContainer needs an explicit column count and
+	# defaulted to 1, stacking all eight cards down the left edge (~75 % of a 1280 px window
+	# was empty). The flow container wraps to as many columns as the width allows.
+	var grid := HFlowContainer.new()
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 14)

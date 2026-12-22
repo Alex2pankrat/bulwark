@@ -77,7 +77,7 @@ func _load() -> void:
 			settings.set_value("ui_scale", suggested)
 			request_save()
 	progress = data.get("progress", SaveStore.empty_progress())
-	_achievements = Achievements.new(progress.get("achievements", []) as Array)
+	_achievements = Achievements.new(_stored_achievements(progress))
 	# Re-evaluate against the loaded profile: newly-met criteria unlock on load too.
 	_evaluate_achievements(_build_achievement_snapshot({}))
 	if _store.last_error != "":
@@ -250,8 +250,18 @@ func _evaluate_achievements(snapshot: Dictionary) -> Array[String]:
 
 func reset_progress() -> void:
 	progress = SaveStore.empty_progress()
+	# The in-memory unlock set must be cleared with the persisted one: otherwise the
+	# achievements screen kept showing old unlocks after "Reset progress" and the next
+	# evaluation could not re-earn them (the engine still believed they were unlocked).
+	_achievements = Achievements.new()
 	progress_changed.emit()
 	request_save()
+
+
+## Persisted achievement ids from a progress dictionary (tolerates a missing/corrupt field).
+func _stored_achievements(source: Dictionary) -> Array:
+	var stored: Variant = source.get("achievements", [])
+	return stored if stored is Array else []
 
 
 # --- Save transfer (export / import) -------------------------------------------------------------
@@ -307,6 +317,10 @@ func _apply_imported(data: Dictionary) -> void:
 	progress = data.get("progress", SaveStore.empty_progress())
 	if not progress.has("levels"):
 		progress["levels"] = {}
+	# The imported profile carries its own unlock set; rebuild the engine from it and
+	# re-evaluate so achievements met by the imported progress are unlocked and persisted.
+	_achievements = Achievements.new(_stored_achievements(progress))
+	_evaluate_achievements(_build_achievement_snapshot({}))
 	progress_changed.emit()
 	request_save()
 

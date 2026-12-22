@@ -15,6 +15,11 @@ extends Control
 
 signal dismissed()
 
+## When true, Esc / the `pause` action dismisses the dialog (emits `dismissed` and closes it).
+## Pause and confirm dialogs are dismissible; result cards are not, so a stray Back press
+## cannot skip the victory/defeat summary.
+var dismissible := false
+
 var _card: PanelContainer
 var _scroll: ScrollContainer
 var _column: VBoxContainer
@@ -24,6 +29,7 @@ var _title: Label
 var _subtitle: Label
 var _stars: HBoxContainer
 var _compact := false
+var _closed := false
 
 
 static func open(parent: Node, title: String, subtitle: String = "") -> Overlay:
@@ -181,6 +187,21 @@ func focus_default() -> void:
 	UIKit.focus_first(_buttons)
 
 
+## Esc / gamepad B dismisses a dismissible dialog. Runs while the tree is paused
+## (`PROCESS_MODE_ALWAYS`) and accepts the event so the screen underneath does not also act.
+func _unhandled_input(event: InputEvent) -> void:
+	if not dismissible or _closed:
+		return
+	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause"):
+		accept_event()
+		Audio.play_sfx("ui_back", -6.0)
+		close()
+
+
+## Emits `dismissed` at most once and frees the dialog.
 func close() -> void:
+	if _closed:
+		return
+	_closed = true
 	dismissed.emit()
 	queue_free()

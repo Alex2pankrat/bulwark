@@ -355,4 +355,5 @@ func _confirm_reset() -> void:
 	overlay.add_button(Loc.t("common.reset"), "DangerButton", func() -> void:
 		App.reset_progress()
 		overlay.close())
+	overlay.dismissible = true
 	overlay.focus_default()

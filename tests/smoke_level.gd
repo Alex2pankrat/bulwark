@@ -50,6 +50,59 @@ func _ready() -> void:
 	var tower := game.select_tower_at(Vector2i(2, 1))
 	_check(tower != null, "tower selection works")
 	await _frames(2)
+	var hud: HUD = game._hud
+	_check(hud.is_tower_panel_open(), "selecting a tower opens the inspector panel")
+	_check(not hud._build_holder.visible, "the build bar yields to the open inspector")
+	_check(hud._tower_panel.current_tower() == tower, "inspector shows the selected tower")
+
+	# The prep countdown ticks at ~10 Hz; it must not wipe the boss warning set by the preview.
+	hud.set_prep(12.0, 15)
+	hud.set_preview([{"enemy": "boss", "count": 1}])
+	var hint_label := hud._status_hint as Label
+	hud.update_prep(5.0)
+	_check(hint_label.text == Loc.t("game.boss_incoming"),
+		"countdown ticks keep the boss warning (got '%s')" % hint_label.text)
+	_check((hud._status_label as Label).text.ends_with("5"), "countdown ticks update the timer")
+	_check(not hud.is_build_mode_active(), "no cancel control while inspecting a tower")
+
+	# Closing the inspector restores the build bar.
+	game._deselect_tower()
+	await _frames(1)
+	_check(not hud.is_tower_panel_open(), "deselecting closes the inspector")
+	_check(hud._build_holder.visible, "build bar returns after the inspector closes")
+
+	# Arming a build is an explicit mode: after placing one tower it stays armed, so the
+	# cancel control must stay on screen (and the dock must not jump).
+	var free_cell := Vector2i(-1, -1)
+	for y in range(game.grid.rows):
+		for x in range(game.grid.cols):
+			var candidate := Vector2i(x, y)
+			if free_cell.x < 0 and game.grid.kind_at(candidate) == BuildGrid.CellKind.BUILDABLE \
+					and not game.grid.has_tower(candidate):
+				free_cell = candidate
+	game._on_build_selected("pulse")
+	_check(hud.is_build_mode_active(), "arming a tower shows the cancel control")
+	_check(game.place_tower("pulse", free_cell) == "", "second pulse placed at %s" % free_cell)
+	_check(hud.is_build_mode_active(), "build stays armed with cancel visible after placing")
+	game._cancel_build()
+	_check(not hud.is_build_mode_active(), "cancel ends the build mode")
+	_check(not hud.is_tower_panel_open(), "cancelling a build leaves the inspector closed")
+
+	# Pause is a modal overlay: Esc / Back must dismiss it (it used to be a dead key while
+	# paused, because the game screen ignores input with an overlay up and the overlay itself
+	# had no cancel handling).
+	game._open_pause()
+	await _frames(2)
+	_check(game._overlay != null and get_tree().paused, "pause opens a modal and pauses the tree")
+	_check(game._overlay.dismissible, "the pause dialog is dismissible")
+	var esc := InputEventAction.new()
+	esc.action = "ui_cancel"
+	esc.pressed = true
+	Input.parse_input_event(esc)
+	await _frames(3)
+	_check(game._overlay == null, "Esc closes the pause dialog")
+	_check(not get_tree().paused, "closing the pause dialog resumes the tree")
+	_eq(Engine.time_scale, 1.0, "resuming restores 1x speed")
 
 	# Play the first waves quickly.
 	Engine.time_scale = TIME_SCALE
@@ -83,6 +136,10 @@ func _check(condition: bool, message: String) -> void:
 func _frames(count: int) -> void:
 	for i in range(count):
 		await get_tree().process_frame
+
+
+func _eq(actual: Variant, expected: Variant, message: String) -> void:
+	_check(actual == expected, "%s (expected %s, got %s)" % [message, expected, actual])
 
 
 func _seconds(seconds: float) -> void:

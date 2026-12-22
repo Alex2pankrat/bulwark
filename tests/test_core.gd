@@ -28,6 +28,7 @@ func _ready() -> void:
 	_test_save_store()
 	_test_save_transfer()
 	_test_achievements()
+	_test_app_profile_state()
 
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	get_tree().quit(1 if _failed > 0 else 0)
@@ -329,6 +330,15 @@ func _test_settings() -> void:
 	_eq(UIKit.suggested_ui_scale(), 1.0, "suggested ui_scale falls back to 1.0 headless")
 	model.set_value("unknown_key", 1)
 	_ok(not model.data.has("unknown_key"), "unknown keys are ignored")
+	# Every boolean default must be coerced to a real bool on the way in (a save/import that
+	# carries 1 or "false" for a toggle must not leak the raw type into `bool(...)` checks).
+	var uncoerced: Array = []
+	for key in SettingsModel.DEFAULTS.keys():
+		if typeof(SettingsModel.DEFAULTS[key]) == TYPE_BOOL:
+			model.set_value(String(key), 0)
+			if typeof(model.get_value(String(key))) != TYPE_BOOL or bool(model.get_value(String(key))):
+				uncoerced.append(key)
+	_ok(uncoerced.is_empty(), "every boolean setting is sanitised to bool: %s" % [uncoerced])
 	model.reset()
 	_eq(float(model.get_value("master_volume")), 0.9, "reset restores defaults")
 
@@ -434,3 +444,42 @@ func _test_achievements() -> void:
 	_eq(reloaded.unlocked_count(), ach.unlocked_count(), "stored unlocks reload")
 	for id in stored:
 		_ok(reloaded.is_unlocked(id), "%s reloads as unlocked" % id)
+
+
+## App-level profile operations that touch the achievement engine: import and reset.
+## Saves and restores the live profile around the checks so running the unit tests never
+## costs the developer their progress.
+func _test_app_profile_state() -> void:
+	_case("App profile state")
+	var saved_progress: Dictionary = App.progress.duplicate(true)
+	var saved_settings: Dictionary = App.settings.to_dict()
+
+	# Importing a profile must rebuild the in-memory unlock set from the imported progress
+	# (it used to leave the old set in place, so imported achievements never showed up).
+	App._apply_imported({
+		"settings": saved_settings,
+		"progress": {"levels": {"level_01": {"stars": 3, "best_wave": 15, "cleared": true}}},
+	})
+	_ok(App.achievements().is_unlocked("first_clear"),
+		"import rebuilds achievements from the imported progress")
+	_ok((App.progress.get("achievements", []) as Array).has("first_clear"),
+		"achievements met by imported progress are persisted in it")
+
+	# "Reset progress" must clear the in-memory unlock set together with the saved one.
+	App.reset_progress()
+	_eq(App.achievements().unlocked_count(), 0, "reset progress clears in-memory achievements")
+	_ok(not App.progress.has("achievements"), "reset progress persists no achievement ids")
+	_eq(App.total_stars(), 0, "reset progress clears stars")
+
+	# Imported settings go through the same sanitising model as normal saves.
+	App._apply_imported({"settings": {"master_volume": 9.0, "language": "xx"}, "progress": {}})
+	_near(float(App.get_setting("master_volume")), 1.0, "imported settings are clamped")
+	_eq(String(App.get_setting("language")), "en", "imported language is validated")
+
+	# Restore the developer's real profile.
+	App.progress = saved_progress
+	App.settings = SettingsModel.new(saved_settings)
+	var restored: Variant = saved_progress.get("achievements", [])
+	App.achievements().load_stored(restored if restored is Array else [])
+	App._apply_all_settings()
+	App._flush_save()

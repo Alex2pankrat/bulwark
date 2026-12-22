@@ -159,6 +159,9 @@ func refresh(tower: Tower, gold: int) -> void:
 	_name.text = Loc.t(String(def.get("name_key", "")))
 
 	for child in _level_pips.get_children():
+		# Detach before freeing: queue_free() alone leaves the old pips in the row until the
+		# end of the frame, so every refresh stacked the new pips next to the stale ones.
+		_level_pips.remove_child(child)
 		child.queue_free()
 	for i in range(TowerStats.MAX_LEVEL):
 		var filled := i < tower.level
