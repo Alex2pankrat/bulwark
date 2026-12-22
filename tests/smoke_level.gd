@@ -10,6 +10,7 @@ extends Node
 
 const SIM_SECONDS := 80.0
 const TIME_SCALE := 12
+const GAME_SCENE: PackedScene = preload("res://scenes/game.tscn")
 
 var _failures: Array[String] = []
 
@@ -18,8 +19,7 @@ func _ready() -> void:
 	print("\n=== Bulwark level smoke test ===")
 	App.pending_level = 0
 	App.set_setting("tutorial_seen", true)
-	var scene: PackedScene = load("res://scenes/game.tscn")
-	var game := scene.instantiate() as GameScreen
+	var game := GAME_SCENE.instantiate() as GameScreen
 	add_child(game)
 	await _frames(4)
 
@@ -137,6 +137,7 @@ func _ready() -> void:
 	game._open_module_menu()
 	await _frames(2)
 	_check(game._overlay != null, "choose-a-module opens a modal chooser")
+	_check_overlay_topmost(game._overlay as Overlay, "module chooser", game)
 	var option_count := game._overlay._body.get_child_count() if game._overlay != null else 0
 	_eq(option_count, 2, "the chooser lists both modules")
 	if game._overlay != null:
@@ -164,6 +165,7 @@ func _ready() -> void:
 	game._open_pause()
 	await _frames(2)
 	_check(game._overlay != null and get_tree().paused, "pause opens a modal and pauses the tree")
+	_check_overlay_topmost(game._overlay as Overlay, "pause", game)
 	_check(game._overlay.dismissible, "the pause dialog is dismissible")
 	var esc := InputEventAction.new()
 	esc.action = "ui_cancel"
@@ -187,6 +189,14 @@ func _ready() -> void:
 	_check(int(snap["wave"]) >= 1, "wave 1 cleared (reached wave %d)" % int(snap["wave"]))
 	_check(int(snap["enemies"]) >= 0, "enemy list is consistent")
 
+	# B4: results modal vs. battle layers (second, freshly staged level).
+	App.set_paused(false)
+	Engine.time_scale = 1.0
+	remove_child(game)
+	game.queue_free()
+	await _frames(2)
+	await _test_result_overlay()
+
 	if _failures.is_empty():
 		print("\nSMOKE TEST PASSED")
 		get_tree().quit(0)
@@ -201,6 +211,137 @@ func _check(condition: bool, message: String) -> void:
 	print("  [%s] %s" % ["ok" if condition else "FAIL", message])
 	if not condition:
 		_failures.append(message)
+
+
+## B4 regression helper: an Overlay must live on its own CanvasLayer above every layer that
+## can draw in a level — Fx (z 20), the projectile layer (z 10), the board/enemies/towers/HUD
+## (layer 0) and the debug PerfOverlay (CanvasLayer 30) — with its dim covering the viewport
+## and still blocking pointer input.
+func _check_overlay_topmost(overlay: Overlay, tag: String, game: GameScreen) -> void:
+	_check(overlay != null, "%s: overlay exists" % tag)
+	if overlay == null:
+		return
+	var layer := overlay.get_parent() as CanvasLayer
+	_check(layer != null and layer.layer == Overlay.LAYER,
+		"%s: overlay sits on its own CanvasLayer %d (got %s)" % [tag, Overlay.LAYER,
+			str(layer.layer) if layer != null else "no CanvasLayer"])
+	var perf_layer := App._perf_overlay as CanvasLayer
+	var fx_z := game._fx.z_index
+	var projectile_z := game._projectile_layer.z_index
+	_check(layer != null and layer.layer > fx_z and layer.layer > projectile_z \
+		and layer.layer > perf_layer.layer,
+		"%s: overlay layer %d is above Fx z=%d, projectiles z=%d and perf layer %d" % [tag,
+			layer.layer if layer != null else -1, fx_z, projectile_z, perf_layer.layer])
+	var viewport_size := overlay.get_viewport_rect().size
+	var dim_rect := overlay._dim.get_global_rect()
+	_check(dim_rect.size.is_equal_approx(viewport_size)
+		and dim_rect.position.is_equal_approx(Vector2.ZERO),
+		"%s: dim covers the whole viewport (%s at %s vs %s)" % [tag, dim_rect.size,
+			dim_rect.position, viewport_size])
+	_check(overlay._dim.mouse_filter == Control.MOUSE_FILTER_STOP,
+		"%s: dim still blocks pointer input to the board" % tag)
+
+
+## B4 regression: the results modal must sit above every battle layer and finishing a level
+## must clear all in-flight battle effects / projectiles and refuse new ones, so nothing is
+## frozen over (or left lingering around) the results card.
+func _test_result_overlay() -> void:
+	App.set_paused(false)
+	Engine.time_scale = 1.0
+	App.pending_level = 0
+	App.set_setting("tutorial_seen", true)
+	var game := GAME_SCENE.instantiate() as GameScreen
+	add_child(game)
+	var tries := 0
+	while not game.is_initialised() and tries < 240:
+		await _frames(1)
+		tries += 1
+	game.gold = 500
+	game._hud.set_gold(game.gold)
+	game.place_tower("pulse", Vector2i(2, 1))
+	game._on_call_wave()
+	# Stage every kind of in-flight battle transient: two enemies (one alive as a projectile
+	# target, one killed so it is mid-dissolve), a real Projectile in flight, and Fx shapes,
+	# particles and a floating damage number.
+	game._spawn_enemy("grunt")
+	game._spawn_enemy("grunt")
+	var enemies := game.get_enemies()
+	_check(enemies.size() >= 2, "result: two enemies staged on the board")
+	var target: Enemy = enemies[0]
+	var victim: Enemy = enemies[1]
+	victim.take_damage(999999.0)
+	var projectile := Projectile.new()
+	game._projectile_layer.add_child(projectile)
+	projectile.setup(Vector2(150, 150), target,
+		{"damage": 5.0, "element": "energy", "damage_type": "energy", "splash": 0.0}, 80.0, game)
+	game._fx.explosion(Vector2(260, 200), 60.0, Palette.GOLD)
+	game._fx.beam(PackedVector2Array([Vector2(100, 100), Vector2(200, 120)]), Palette.ARC, 3.0, 5.0)
+	game._fx.number(Vector2(240, 180), "42", Palette.ACCENT)
+	game._fx.impact(Vector2(280, 190), Palette.FROST, 1.2)
+	game._fx.ring(Vector2(200, 200), 40.0, Palette.DANGER, 5.0)
+	game._fx.dust(Vector2(220, 170), Palette.CELL_BUILDABLE)
+	await _frames(1)
+	var dead_before := 0
+	for child in game._entities.get_children():
+		if child is Enemy and not (child as Enemy).alive:
+			dead_before += 1
+	_check(game._fx.active_count() > 0 and game._fx.emitting,
+		"result: Fx are live and emitting before the finish (%d items)" % game._fx.active_count())
+	_check(game._projectile_layer.get_child_count() >= 1,
+		"result: a projectile is in flight before the finish")
+	_check(dead_before >= 1, "result: a dead enemy is mid-dissolve before the finish")
+
+	game._show_result(true, 3, {"new_best_stars": true})
+	await _frames(2)
+	_check(game.is_finished(), "result: the level is finished")
+	_check_overlay_topmost(game._overlay as Overlay, "results", game)
+	_check(game._fx.active_count() == 0,
+		"result: in-flight Fx are cleared when the results card opens")
+	_check(not game._fx.emitting, "result: the Fx emitter is switched off on finish")
+	_check(game._projectile_layer.get_child_count() == 0,
+		"result: in-flight projectiles are removed on finish")
+	var dead_after := 0
+	for child in game._entities.get_children():
+		if child is Enemy and not (child as Enemy).alive:
+			dead_after += 1
+	_check(dead_after == 0, "result: dissolving dead enemies are removed on finish")
+
+	# Nothing may spawn battle content after the finish: Fx mute themselves, and every
+	# GameScreen entry point that could create effects, projectiles or enemies refuses.
+	var enemies_before := game.get_enemies().size()
+	var tower: Tower = game.towers_in_play()[0]
+	game._fx.impact(Vector2(300, 200), Palette.DANGER, 2.0)
+	game._fx.number(Vector2(300, 200), "99", Palette.DANGER)
+	game.on_tower_fired(tower, target, tower.stats)
+	var stray := Projectile.new()
+	game.on_projectile_hit(stray)
+	stray.free()
+	game._spawn_enemy("grunt")
+	var splitter := Enemy.new()
+	splitter.split = {"enemy": "swarm", "count": 2}
+	game._spawn_split(splitter)
+	splitter.free()
+	game._fire_ability("airstrike", Vector2(300, 300))
+	await _frames(1)
+	_check(game._fx.active_count() == 0, "result: no Fx can be spawned after the finish")
+	_check(game._projectile_layer.get_child_count() == 0,
+		"result: no projectile can be spawned after the finish")
+	_check(game.get_enemies().size() == enemies_before, "result: no enemy can spawn after the finish")
+	_check(not game.cast_ability("airstrike", Vector2(300, 300)),
+		"result: abilities are refused after the finish")
+
+	# The modal itself is intact and frees its CanvasLayer with it on close.
+	var overlay := game._overlay as Overlay
+	_check(overlay != null and overlay._buttons.get_child_count() >= 2,
+		"result: action buttons exist on the results card")
+	if overlay != null:
+		var layer := overlay.get_parent()
+		overlay.close()
+		await _frames(2)
+		_check(not is_instance_valid(overlay) and not is_instance_valid(layer),
+			"result: closing the card frees it together with its CanvasLayer")
+	game.queue_free()
+	await _frames(2)
 
 
 func _frames(count: int) -> void:

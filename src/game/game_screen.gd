@@ -574,30 +574,21 @@ func _on_upgrade() -> void:
 		_hud.toast(Loc.t(reason), Palette.DANGER)
 
 
-## Module chooser modal (ModuleMenu): picks come back here and go through `install_module`.
+## Module chooser modal (ModuleMenu); Cancel/Esc/backdrop just clears `_overlay`.
 func _open_module_menu() -> void:
 	if _selected == null or not is_instance_valid(_selected) or _overlay != null or _finished:
 		return
-	var menu := ModuleMenu.open(self, _selected, gold)
-	if menu == null:
+	_overlay = ModuleMenu.open(self, _selected, gold, _install_module_from_menu,
+		func() -> void: _overlay = null)
+
+
+func _install_module_from_menu(module_id: String) -> void:
+	if _selected == null:
 		return
-	var overlay := menu.overlay()
-	menu.module_chosen.connect(_on_module_chosen)
-	overlay.dismissed.connect(func() -> void: _clear_overlay(overlay))
-	_overlay = overlay
-
-
-func _on_module_chosen(module_id: String) -> void:
-	if _selected != null:
-		var reason := install_module(_selected, module_id)
-		if reason != "":
-			Audio.play_sfx("error", -8.0)
-			_hud.toast(Loc.t(reason), Palette.DANGER)
-
-
-func _clear_overlay(overlay: Overlay) -> void:
-	if _overlay == overlay:
-		_overlay = null
+	var reason := install_module(_selected, module_id)
+	if reason != "":
+		Audio.play_sfx("error", -8.0)
+		_hud.toast(Loc.t(reason), Palette.DANGER)
 
 
 func _on_sell() -> void:
@@ -685,6 +676,8 @@ func _cast_ability(local_position: Vector2) -> void:
 
 
 func _fire_ability(ability_id: String, local_position: Vector2) -> void:
+	if _finished:
+		return
 	var def := _abilities.def_for(ability_id)
 	if not _abilities.use(ability_id):
 		return
@@ -717,7 +710,7 @@ func _fire_ability(ability_id: String, local_position: Vector2) -> void:
 # --- Enemies ----------------------------------------------------------------------------------------------
 
 func _spawn_enemy(enemy_id: String) -> void:
-	if _enemies.size() >= Balance.MAX_ENEMIES:
+	if _finished or _enemies.size() >= Balance.MAX_ENEMIES:
 		return
 	var source := GameData.enemy(enemy_id)
 	if source.is_empty():
@@ -757,6 +750,10 @@ func _remove_enemy(enemy: Enemy) -> void:
 
 func _on_enemy_died(enemy: Enemy) -> void:
 	_remove_enemy(enemy)
+	# Removing the last enemy can resolve the run (`_on_victory` inside `_remove_enemy`):
+	# after that, the bounty, death FX and boss splits must not spawn into a finished level.
+	if _finished:
+		return
 	gold += enemy.gold
 	gold_earned += enemy.gold
 	_hud.set_gold(gold)
@@ -768,7 +765,7 @@ func _on_enemy_died(enemy: Enemy) -> void:
 ## Bosses break into smaller units: killing the big one is progress, not victory.
 func _spawn_split(enemy: Enemy) -> void:
 	var split: Dictionary = enemy.split
-	if split.is_empty():
+	if _finished or split.is_empty():
 		return
 	var child_id := String(split.get("enemy", "swarm"))
 	var count := int(split.get("count", 3))
@@ -796,6 +793,8 @@ func _spawn_split(enemy: Enemy) -> void:
 
 
 func _on_enemy_leaked(enemy: Enemy) -> void:
+	if _finished:
+		return
 	_remove_enemy(enemy)
 	lives -= enemy.lives_cost
 	Audio.play_sfx("leak", -2.0)
@@ -809,6 +808,8 @@ func _on_enemy_leaked(enemy: Enemy) -> void:
 # --- Damage resolution ---------------------------------------------------------------------------------------
 
 func on_tower_fired(tower: Tower, target: Object, stats: Dictionary) -> void:
+	if _finished:
+		return
 	var payload := {
 		"damage": float(stats.get("damage", 0.0)) * tower.damage_mult,
 		"damage_type": String(stats.get("damage_type", "kinetic")),
@@ -857,6 +858,8 @@ func _fire_beam(tower: Tower, target: Object, stats: Dictionary, payload: Dictio
 
 
 func on_projectile_hit(projectile: Projectile) -> void:
+	if _finished:
+		return
 	var payload := projectile.payload
 	# FX draws in board-local space; targeting queries read global positions. Keep both.
 	var hit_local := projectile.position
@@ -1011,31 +1014,35 @@ func _show_result(won: bool, stars: int, result: Dictionary) -> void:
 	_build_mode = ""
 	_pending_ability = ""
 	_selected = null
-	var overlay := Overlay.open(self,
-		Loc.t("game.victory") if won else Loc.t("game.defeat"),
-		Loc.t(String(level.get("name_key", ""))))
-	overlay.show_stars(stars)
-	var wave_text: String
-	if _director.is_endless():
-		wave_text = "%d" % maxi(1, _director.wave_index + 1)
-	else:
+	_clear_battle_transients()
+	var wave_text := "%d" % maxi(1, _director.wave_index + 1)
+	if not _director.is_endless():
 		wave_text = "%d / %d" % [_director.wave_index if won else maxi(1, _director.wave_index + 1),
 			WavePlan.wave_count(level)]
-	overlay.add_row("wave", Loc.t("game.wave_reached"), wave_text, Palette.ACCENT)
-	overlay.add_row("heart", Loc.t("game.lives_left"), "%d / %d" % [maxi(0, lives), lives_max],
-		Palette.DANGER)
-	overlay.add_row("coin", Loc.t("game.gold_earned"), str(gold_earned), Palette.GOLD)
-	if _best_hint:
-		overlay.add_row("star", Loc.t("result.stars_earned"), Loc.t("result.unlocked"), Palette.GOLD)
+	var on_next: Variant = null
 	if won and level_index + 1 < GameData.level_count():
-		overlay.add_button(Loc.t("result.next"), "PrimaryButton", func() -> void:
-			App.start_level(level_index + 1))
-	overlay.add_button(Loc.t("result.retry"), "PrimaryButton" if not won else "", func() -> void:
-		_restart())
-	overlay.add_button(Loc.t("result.menu"), "GhostButton", func() -> void:
-		App.goto_scene(App.LEVEL_SELECT_SCENE))
-	overlay.focus_default()
-	_overlay = overlay
+		on_next = func() -> void: App.start_level(level_index + 1)
+	_overlay = ResultCard.open(self, {
+		"won": won, "level_name": Loc.t(String(level.get("name_key", ""))), "stars": stars,
+		"wave_text": wave_text, "lives_text": "%d / %d" % [maxi(0, lives), lives_max],
+		"gold_earned": gold_earned, "best_hint": _best_hint,
+	}, on_next, _restart, func() -> void: App.goto_scene(App.LEVEL_SELECT_SCENE))
+
+
+## Calms the battlefield before the results card opens: Fx off + cleared, in-flight
+## projectiles and dissolving dead enemies freed, shake reset, toast hidden.
+func _clear_battle_transients() -> void:
+	_fx.stop_all()
+	for child in _projectile_layer.get_children():
+		_projectile_layer.remove_child(child)
+		child.queue_free()
+	for child in _entities.get_children():
+		if child is Enemy and not (child as Enemy).alive:
+			_entities.remove_child(child)
+			child.queue_free()
+	_trauma = 0.0
+	_board_root.position = _base_board_position
+	_hud.dismiss_toast()
 
 
 func _restart() -> void:
@@ -1171,15 +1178,11 @@ func _on_setting_changed(key: String, value: Variant) -> void:
 		"grid_overlay":
 			_board.set_grid_visible(bool(value))
 		"colorblind_mode":
-			# Markers are read in each `_draw()`; re-queue every layer that carries a cue so
-			# toggling the setting in the pause overlay is visible at once.
+			# Markers are read in `_draw()`; re-queue every layer that carries a cue.
 			_board.queue_redraw()
-			for tower in _towers:
-				if is_instance_valid(tower):
-					tower.queue_redraw()
-			for enemy in _enemies:
-				if is_instance_valid(enemy):
-					enemy.queue_redraw()
+			for node in _towers + _enemies:
+				if is_instance_valid(node):
+					(node as CanvasItem).queue_redraw()
 			_hud.refresh_markers()
 
 

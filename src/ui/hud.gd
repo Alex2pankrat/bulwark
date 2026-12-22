@@ -764,6 +764,13 @@ func toast(message: String, color: Color = Palette.TEXT) -> void:
 	_toast_tween.tween_callback(func() -> void: _toast.visible = false)
 
 
+## Hides the toast immediately (used when the results modal takes over the screen).
+func dismiss_toast() -> void:
+	if _toast_tween != null and _toast_tween.is_valid():
+		_toast_tween.kill()
+	_toast.visible = false
+
+
 func set_hint(text: String) -> void:
 	_hint_locked = text != ""
 	if text == "":

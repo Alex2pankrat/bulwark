@@ -185,6 +185,8 @@ func _shot_results() -> void:
 	won._director.wave_index = WavePlan.wave_count(won.level)
 	won._bosses_killed = 1
 	await _frames(2)
+	_stage_battle_fx(won)
+	await _frames(1)  # let Fx repaint once so the staged effects are on screen when the card opens
 	won._show_result(true, 3, {"new_best_stars": true})
 	await _frames(8)
 	await _capture("10_result_victory")
@@ -195,10 +197,37 @@ func _shot_results() -> void:
 	lost.lives = 0
 	lost._director.wave_index = 8
 	await _frames(2)
+	_stage_battle_fx(lost)
+	await _frames(1)
 	lost._show_result(false, 0, {})
 	await _frames(8)
 	await _capture("11_result_defeat")
 	App.set_paused(false)
+
+
+## QA staging for the B4 regression (results modal vs. battle layers): real in-flight battle
+## effects and real projectiles exist at the exact frame the results card opens. Before the
+## overlay moved to its own top CanvasLayer they froze ABOVE the modal; `_show_result` now
+## clears them, so the backdrop behind the dim is calm. Nothing here is drawn by hand — every
+## effect goes through the real Fx / Projectile APIs.
+func _stage_battle_fx(game: GameScreen) -> void:
+	var center := game.grid.board_size() * 0.5
+	game._spawn_enemy("grunt")
+	var enemies := game.get_enemies()
+	var target: Enemy = enemies[0] if not enemies.is_empty() else null
+	for i in range(3):
+		var projectile := Projectile.new()
+		game._projectile_layer.add_child(projectile)
+		projectile.setup(center + Vector2(-340.0 + float(i) * 46.0, -120.0 - float(i) * 24.0),
+			target, {"damage": 9.0, "element": "energy", "damage_type": "energy", "splash": 0.0},
+			120.0, game)
+	# Kept left of the board centre so they sit beside the results card, not only behind it.
+	game._fx.explosion(center + Vector2(-250.0, 70.0), 72.0, Palette.GOLD)
+	game._fx.beam(PackedVector2Array([center + Vector2(-370.0, -190.0), center + Vector2(-170.0, -70.0)]),
+		Palette.ARC, 4.0, 6.0)
+	game._fx.number(center + Vector2(-170.0, -130.0), "42", Palette.ACCENT)
+	game._fx.impact(center + Vector2(-120.0, 150.0), Palette.FROST, 1.6)
+	game._fx.ring(center + Vector2(-300.0, 140.0), 46.0, Palette.DANGER, 6.0)
 
 
 ## High-contrast markers (`colorblind_mode`) in a live level: enemy class badges (flyer =
@@ -263,6 +292,15 @@ func _shot_mobile() -> void:
 	game.select_tower_at(Vector2i(2, 1))
 	await _frames(3)
 	await _capture("08_phone_wide")
+
+	# B4: the results modal on the 19.5:9 phone viewport — dim covers the whole viewport and the
+	# card fits above the same staged battle FX that used to sit on top of it.
+	_stage_battle_fx(game)
+	await _frames(1)
+	game._show_result(true, 3, {"new_best_stars": true})
+	await _frames(8)
+	await _capture("08b_phone_result")
+	App.set_paused(false)
 	DisplayServer.window_set_size(Vector2i(1280, 720))
 	await _frames(2)
 

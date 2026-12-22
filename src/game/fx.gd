@@ -10,6 +10,9 @@ extends Node2D
 const MAX_FLOATS := Balance.MAX_DAMAGE_POPUPS
 const GRAVITY := 260.0
 
+## False once the battle is over (`stop_all()`): no new transient may be spawned after the
+## results modal opens.
+var emitting := true
 var _shapes: Array[Dictionary] = []     ## {kind, pos, radius, color, life, max_life, points}
 var _particles: Array[Dictionary] = []  ## {pos, vel, life, max_life, size, color, gravity}
 var _floats: Array[Dictionary] = []     ## {pos, vel, text, color, life, max_life}
@@ -55,6 +58,8 @@ func _process(delta: float) -> void:
 # --- Spawning ------------------------------------------------------------------------------------
 
 func muzzle(pos: Vector2, direction: Vector2, color: Color) -> void:
+	if not emitting:
+		return
 	_shapes.append({
 		"kind": "muzzle", "pos": pos, "radius": 9.0, "color": color,
 		"dir": direction, "life": 0.09, "max_life": 0.09,
@@ -69,6 +74,8 @@ func muzzle(pos: Vector2, direction: Vector2, color: Color) -> void:
 
 
 func impact(pos: Vector2, color: Color, strength: float = 1.0) -> void:
+	if not emitting:
+		return
 	_shapes.append({"kind": "flash", "pos": pos, "radius": 12.0 * strength, "color": color,
 		"life": 0.14, "max_life": 0.14})
 	for i in range(int(4 * strength)):
@@ -81,6 +88,8 @@ func impact(pos: Vector2, color: Color, strength: float = 1.0) -> void:
 
 
 func explosion(pos: Vector2, radius: float, color: Color) -> void:
+	if not emitting:
+		return
 	_shapes.append({"kind": "blast", "pos": pos, "radius": radius, "color": color,
 		"life": 0.34, "max_life": 0.34})
 	_shapes.append({"kind": "ring", "pos": pos, "radius": radius, "color": color,
@@ -95,11 +104,15 @@ func explosion(pos: Vector2, radius: float, color: Color) -> void:
 
 
 func ring(pos: Vector2, radius: float, color: Color, duration: float = 0.4) -> void:
+	if not emitting:
+		return
 	_shapes.append({"kind": "ring", "pos": pos, "radius": radius, "color": color,
 		"life": duration, "max_life": duration})
 
 
 func dust(pos: Vector2, color: Color) -> void:
+	if not emitting:
+		return
 	for i in range(8):
 		var angle := randf() * TAU
 		_particles.append({
@@ -112,13 +125,15 @@ func dust(pos: Vector2, color: Color) -> void:
 ## Chain lightning / rail tracer: a poly-line that fades out.
 func beam(points: PackedVector2Array, color: Color, width: float = 3.0,
 		duration: float = 0.16) -> void:
-	if points.size() < 2:
+	if not emitting or points.size() < 2:
 		return
 	_shapes.append({"kind": "beam", "pos": Vector2.ZERO, "radius": width, "color": color,
 		"points": points, "life": duration, "max_life": duration})
 
 
 func number(pos: Vector2, text: String, color: Color) -> void:
+	if not emitting:
+		return
 	if _floats.size() >= MAX_FLOATS:
 		_floats.pop_front()
 	_floats.append({
@@ -133,6 +148,21 @@ func clear_all() -> void:
 	_particles.clear()
 	_floats.clear()
 	queue_redraw()
+
+
+## Total number of live transient items (shapes + particles + floating numbers); used by
+## the smoke test to prove that finishing a level (or the emitter being stopped) leaves and
+## spawns nothing behind the results modal.
+func active_count() -> int:
+	return _shapes.size() + _particles.size() + _floats.size()
+
+
+## Ends the battle's transient effects for good: clears everything alive and refuses any new
+## muzzle, impact, explosion, ring, dust, beam or damage number. Called by
+## `GameScreen._show_result` so nothing stays frozen around/over the results card.
+func stop_all() -> void:
+	emitting = false
+	clear_all()
 
 
 # --- Drawing ---------------------------------------------------------------------------------------

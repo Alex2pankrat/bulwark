@@ -15,12 +15,25 @@ extends Control
 
 signal dismissed()
 
+## CanvasLayer that every modal Overlay lives on. Modal dialogs must sit above ALL battle and
+## debug layers, whatever their z_index inside the default canvas layer:
+##   * layer 0: board / enemies / towers (z 0), projectile layer (z 10), Fx (z 20), HUD, toasts;
+##   * CanvasLayer 30: PerfOverlay (debug FPS card).
+## Canvas items are ordered by CanvasLayer first and z_index only within one layer, so a dialog
+## parented under the game scene (z 0) was drawn *under* projectiles and hit effects. Giving
+## each Overlay its own CanvasLayer above 30 makes the ordering structural instead of a z-index
+## guess per parent (GameScreen, SettingsScreen, ModuleMenu — every caller of `Overlay.open`).
+## Tooltips remain OS/engine popups and still float above dialogs, as tooltips should.
+const LAYER := 100
+
 ## When true, Esc / the `pause` action dismisses the dialog (emits `dismissed` and closes it).
 ## Pause and confirm dialogs are dismissible; result cards are not, so a stray Back press
 ## cannot skip the victory/defeat summary.
 var dismissible := false
 
 var _card: PanelContainer
+var _dim: ColorRect
+var _layer: CanvasLayer
 var _scroll: ScrollContainer
 var _column: VBoxContainer
 var _body: VBoxContainer
@@ -32,10 +45,18 @@ var _compact := false
 var _closed := false
 
 
+## Creates the overlay on its own top CanvasLayer (`LAYER`) under `parent`.
 static func open(parent: Node, title: String, subtitle: String = "") -> Overlay:
 	var overlay := Overlay.new()
 	overlay.build(title, subtitle)
-	parent.add_child(overlay)
+	var layer := CanvasLayer.new()
+	layer.name = "OverlayLayer"
+	layer.layer = LAYER
+	# Works while the game tree is paused (results, pause menu, module chooser mid-wave).
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	parent.add_child(layer)
+	overlay._layer = layer
+	layer.add_child(overlay)
 	return overlay
 
 
@@ -50,6 +71,7 @@ func build(title: String, subtitle: String) -> void:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dim)
+	_dim = dim
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -219,10 +241,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		close()
 
 
-## Emits `dismissed` at most once and frees the dialog.
+## Emits `dismissed` at most once and frees the dialog together with its dedicated
+## CanvasLayer (an empty layer would otherwise linger under the parent until it is freed).
 func close() -> void:
 	if _closed:
 		return
 	_closed = true
 	dismissed.emit()
-	queue_free()
+	if _layer != null and is_instance_valid(_layer):
+		_layer.queue_free()
+	elif is_instance_valid(self):
+		queue_free()
