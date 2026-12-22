@@ -130,6 +130,26 @@ func board_size() -> Vector2:
 	return Vector2(cols, rows) * cell_size
 
 
+## Air corridor for a level path: fliers follow the same lane but skip every other bend, so
+## they arrive sooner while still crossing the towers built along the route. A fully straight
+## line would bypass the board and turn "flying" from a targeting choice into an unavoidable
+## leak. Pure grid → path maths, so it is unit-tested next to the ground path. Shorter than
+## three waypoints means "no shortcut": the ground route is returned.
+func air_route(path_points: Array) -> PathModel:
+	if path_points.size() < 3:
+		return PathModel.from_cells(path_points, cell_size)
+	var points := PackedVector2Array()
+	for i in range(path_points.size()):
+		var is_end := i == 0 or i == path_points.size() - 1
+		if is_end or i % 2 == 1:
+			var entry: Variant = path_points[i]
+			var cell := Vector2i(0, 0)
+			if entry is Array and (entry as Array).size() >= 2:
+				cell = Vector2i(int(entry[0]), int(entry[1]))
+			points.append(center_of(cell))
+	return PathModel.from_points(points)
+
+
 # --- Placement rules -------------------------------------------------------------------------
 
 ## Checks a candidate cell without spending anything.

@@ -25,6 +25,7 @@ func _ready() -> void:
 	_test_balance()
 	_test_wave_plan()
 	_test_settings()
+	_test_markers()
 	_test_save_store()
 	_test_save_transfer()
 	_test_achievements()
@@ -152,6 +153,22 @@ func _test_build_grid() -> void:
 
 	_ok(grid.center_of(Vector2i(2, 3)).is_equal_approx(Vector2(160, 224)), "cell centre maths")
 	_eq(grid.cell_of(Vector2(160, 224)), Vector2i(2, 3), "world to cell maths")
+
+	# Air corridor (moved here from GameScreen): skips every other bend, keeps both ends, and
+	# falls back to the ground route for short paths.
+	var bends := [[0, 0], [2, 0], [2, 2], [4, 2], [4, 0]]
+	var air_grid := BuildGrid.new(6, 4, 64.0)
+	air_grid.set_path(bends)
+	var ground_route := PathModel.from_cells(bends, 64.0)
+	var air := air_grid.air_route(bends)
+	_ok(air.total_length < ground_route.total_length, "air route is shorter than the ground route")
+	_ok(air.position_at(0.0).is_equal_approx(ground_route.position_at(0.0)),
+		"air route starts where the ground route starts")
+	_ok(air.position_at(air.total_length).is_equal_approx(
+		ground_route.position_at(ground_route.total_length)),
+		"air route ends where the ground route ends")
+	var short_air := air_grid.air_route([[0, 0], [1, 0]])
+	_near(short_air.total_length, 64.0, "two-point path: air route equals the ground route")
 
 
 ## Minimal stand-in exposing the duck-typed API `Targeting` needs.
@@ -341,6 +358,68 @@ func _test_settings() -> void:
 	_ok(uncoerced.is_empty(), "every boolean setting is sanitised to bool: %s" % [uncoerced])
 	model.reset()
 	_eq(float(model.get_value("master_volume")), 0.9, "reset restores defaults")
+
+
+## Pure rules for the High-contrast markers setting (`colorblind_mode`): which non-colour
+## cue each enemy / health bar / pip / hover state gets when the setting is on, and that
+## nothing changes when it is off. Uses the real enemy definitions from data/enemies.json.
+func _test_markers() -> void:
+	_case("Markers")
+	var flyer := GameData.enemy("flyer")
+	var brute := GameData.enemy("brute")
+	var medic := GameData.enemy("medic")
+	var boss := GameData.enemy("boss")
+	var grunt := GameData.enemy("grunt")
+
+	# Setting off: no cues, original colour-coded styles.
+	_ok(Markers.enemy_markers(flyer, true, true, true, false).is_empty(),
+		"markers off: no enemy cues")
+	_eq(Markers.placement_cue(false, false), "", "markers off: no hover cue")
+	_eq(Markers.hp_bar_style(false, false), Markers.STYLE_RAMP, "markers off: colour ramp")
+	_eq(Markers.hp_bar_style(true, false), Markers.STYLE_DANGER, "markers off: low-hp danger fill")
+	_eq(Markers.pip_style(true, false), Markers.STYLE_SOLID, "markers off: solid pip")
+	_eq(Markers.pip_style(false, false), Markers.STYLE_DIM, "markers off: dim pip")
+	_eq(Markers.selection_style(false), Markers.STYLE_SELECTION_RING,
+		"markers off: selection ring")
+	_ok(not Markers.selected_badge_visible(true, false),
+		"markers off: no build-card badge")
+
+	# Setting on: class cues come from the real content data, not from colour.
+	var flyer_cues := Markers.enemy_markers(flyer, false, false, false, true)
+	_ok(flyer_cues.has(Markers.AIR) and not flyer_cues.has(Markers.ARMOURED),
+		"flyer: air cue, no armour cue")
+	_ok(Markers.enemy_markers(brute, false, false, false, true).has(Markers.ARMOURED),
+		"brute: armour cue")
+	_ok(Markers.enemy_markers(medic, false, false, false, true).has(Markers.HEALER),
+		"medic: healer cue")
+	var boss_cues := Markers.enemy_markers(boss, false, false, false, true)
+	_ok(boss_cues.has(Markers.BOSS) and boss_cues.has(Markers.ARMOURED),
+		"boss: boss chevrons + armour cue")
+	_ok(Markers.enemy_markers(grunt, false, false, false, true).is_empty(),
+		"plain grunt: no class cue")
+	_eq(Markers.enemy_markers(grunt, true, true, true, true),
+		[Markers.SLOWED, Markers.BURNING, Markers.MARKED] as Array[String],
+		"status cues in stable order")
+	_eq(Markers.enemy_markers(flyer, true, false, false, true),
+		[Markers.AIR, Markers.SLOWED] as Array[String],
+		"class cue precedes status cue")
+	# Every special enemy in the shipped data set is distinguishable without colour.
+	for id in ["brute", "flyer", "medic", "boss"]:
+		_ok(not Markers.enemy_markers(GameData.enemy(id), false, false, false, true).is_empty(),
+			"%s carries at least one non-colour cue" % id)
+
+	_eq(Markers.placement_cue(true, true), Markers.CUE_CHECK, "valid cell gets a check")
+	_eq(Markers.placement_cue(false, true), Markers.CUE_CROSS, "invalid cell gets a cross")
+	_eq(Markers.hp_bar_style(false, true), Markers.STYLE_CONTRAST,
+		"markers on: single contrast fill")
+	_eq(Markers.hp_bar_style(true, true), Markers.STYLE_CONTRAST,
+		"markers on: contrast fill even when low")
+	_eq(Markers.pip_style(true, true), Markers.STYLE_FILLED_BAR, "filled level pip = bar")
+	_eq(Markers.pip_style(false, true), Markers.STYLE_HOLLOW_RING, "empty level pip = ring")
+	_eq(Markers.selection_style(true), Markers.STYLE_SELECTION_BRACKETS,
+		"selection = corner brackets")
+	_ok(Markers.selected_badge_visible(true, true), "selected build card gets a check badge")
+	_ok(not Markers.selected_badge_visible(false, true), "unselected card has no badge")
 
 
 func _test_save_store() -> void:

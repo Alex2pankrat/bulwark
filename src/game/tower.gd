@@ -157,22 +157,52 @@ func muzzle_position() -> Vector2:
 
 
 func _draw() -> void:
+	var cb := bool(App.get_setting("colorblind_mode"))
 	# Level pips under the tower: filled = current level, so upgrades are readable at a glance.
+	# High-contrast markers: filled levels become solid squares, empty levels hollow rings —
+	# the level is readable from shape alone, not just gold vs dim.
 	var pip_y := 26.0
 	var count := TowerStats.MAX_LEVEL
 	var spacing := 9.0
 	var start_x := -spacing * float(count - 1) * 0.5
 	for i in range(count):
 		var center := Vector2(start_x + spacing * i, pip_y)
-		if i < level:
+		var style := Markers.pip_style(i < level, cb)
+		if style == Markers.STYLE_FILLED_BAR:
+			draw_rect(Rect2(center - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), Palette.GOLD)
+		elif style == Markers.STYLE_HOLLOW_RING:
+			draw_arc(center, 3.4, 0, TAU, 16, Palette.with_alpha(Palette.TEXT, 0.85), 1.6, true)
+		elif i < level:
 			draw_circle(center, 3.0, Palette.GOLD)
 		else:
 			draw_circle(center, 2.4, Palette.with_alpha(Palette.BG, 0.55))
 	if module != "":
-		draw_circle(Vector2(0, pip_y + 9.0), 2.6, Palette.ACCENT)
+		# A module is always a diamond (never just "an accent dot"): two shapes, two meanings.
+		var module_center := Vector2(0, pip_y + 9.0)
+		if cb:
+			draw_colored_polygon(PackedVector2Array([
+				module_center + Vector2(0, -4.0), module_center + Vector2(3.6, 0),
+				module_center + Vector2(0, 4.0), module_center + Vector2(-3.6, 0)]), Palette.ACCENT)
+		else:
+			draw_circle(module_center, 2.6, Palette.ACCENT)
 	if selected:
 		draw_arc(Vector2.ZERO, range_px(), 0, TAU, 72, Palette.with_alpha(Palette.ACCENT, 0.85), 2.0, true)
-		draw_arc(Vector2.ZERO, 24.0, 0, TAU, 24, Palette.ACCENT, 2.0, true)
+		if Markers.selection_style(cb) == Markers.STYLE_SELECTION_BRACKETS:
+			_draw_selection_brackets()
+		else:
+			draw_arc(Vector2.ZERO, 24.0, 0, TAU, 24, Palette.ACCENT, 2.0, true)
 	elif is_aura():
 		draw_arc(Vector2.ZERO, aura_range_px(), 0, TAU, 48,
 			Palette.with_alpha(Palette.HEAL, 0.28), 1.5, true)
+
+
+## Selection cue for high-contrast markers: four corner brackets around the tower's cell.
+func _draw_selection_brackets() -> void:
+	var half := 25.0
+	var arm := 9.0
+	var color := Palette.with_alpha(Palette.ACCENT, 0.95)
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]:
+			var corner := Vector2(sx * half, sy * half)
+			draw_line(corner, corner - Vector2(sx * arm, 0.0), color, 2.5, true)
+			draw_line(corner, corner - Vector2(0.0, sy * arm), color, 2.5, true)

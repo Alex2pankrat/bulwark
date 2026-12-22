@@ -14,6 +14,11 @@ const ENTRIES := [
 func _build() -> void:
 	Audio.play_music("calm")
 	var compact := UIKit.is_compact()
+	var margin := 16 if compact else 28
+	content.add_theme_constant_override("margin_left", margin)
+	content.add_theme_constant_override("margin_right", margin)
+	content.add_theme_constant_override("margin_top", 12)
+	content.add_theme_constant_override("margin_bottom", 12)
 
 	var column := UIKit.vbox(14)
 	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

@@ -218,6 +218,27 @@ func _draw_hover() -> void:
 			var ghost_size := Vector2(cs * 0.82, cs * 0.82)
 			draw_texture_rect(_ghost_texture, Rect2(center - ghost_size * 0.5, ghost_size), false,
 				Palette.with_alpha(Color.WHITE, 0.8))
+	# High-contrast markers: legal vs illegal cell also gets a check / cross badge, so the
+	# placement state does not depend on teal vs coral.
+	var cue := Markers.placement_cue(_hover_valid, bool(App.get_setting("colorblind_mode")))
+	if cue != "":
+		_draw_hover_cue(cue, _hover_cell)
+
+
+func _draw_hover_cue(cue: String, cell: Vector2i) -> void:
+	var cs := grid.cell_size
+	var badge_center := grid.world_of(cell) + Vector2(cs - 15.0, 15.0)
+	draw_circle(badge_center, 10.0, Palette.BG_DEEP)
+	draw_arc(badge_center, 10.0, 0, TAU, 22, Palette.TEXT, 1.5, true)
+	if cue == Markers.CUE_CHECK:
+		draw_polyline(PackedVector2Array([
+			badge_center + Vector2(-4.6, 0.4), badge_center + Vector2(-1.2, 3.8),
+			badge_center + Vector2(4.8, -3.6)]), Palette.TEXT, 2.2, true)
+	else:
+		draw_line(badge_center + Vector2(-4.0, -4.0), badge_center + Vector2(4.0, 4.0),
+			Palette.TEXT, 2.2, true)
+		draw_line(badge_center + Vector2(4.0, -4.0), badge_center + Vector2(-4.0, 4.0),
+			Palette.TEXT, 2.2, true)
 
 
 func _draw_ability_preview() -> void:

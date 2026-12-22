@@ -99,7 +99,7 @@ func _build_world() -> void:
 	grid.set_scenery(level.get("scenery", []))
 
 	ground_path = PathModel.from_cells(level.get("path", []), grid.cell_size)
-	air_path = _build_air_path(level.get("path", []))
+	air_path = grid.air_route(level.get("path", []))
 
 	# Full-screen board-toned backdrop. On a phone the board is scaled to fill the screen, so
 	# this paints the areas outside the grid with the board's own background colour instead of
@@ -131,21 +131,6 @@ func _build_world() -> void:
 	_board_root.add_child(_fx)
 
 
-## Fliers follow the same corridor but skip every other bend, so they arrive sooner while still
-## crossing the towers the player built along the route. a fully straight line would bypass the
-## board and turn "flying" from a targeting choice into an unavoidable leak.
-func _build_air_path(path_points: Array) -> PathModel:
-	if path_points.size() < 3:
-		return ground_path
-	var points := PackedVector2Array()
-	for i in range(path_points.size()):
-		var is_end := i == 0 or i == path_points.size() - 1
-		if is_end or i % 2 == 1:
-			points.append(grid.center_of(
-				Vector2i(int(path_points[i][0]), int(path_points[i][1]))))
-	return PathModel.from_points(points)
-
-
 func _build_hud() -> void:
 	_hud = HUD.new()
 	add_child(_hud)
@@ -164,7 +149,7 @@ func _build_hud() -> void:
 	_hud.upgrade_pressed.connect(_on_upgrade)
 	_hud.sell_pressed.connect(_on_sell)
 	_hud.targeting_pressed.connect(_on_targeting)
-	_hud.module_pressed.connect(_on_module)
+	_hud.module_menu_pressed.connect(_open_module_menu)
 	_hud.cancel_pressed.connect(_cancel_build)
 	_hud.panel_closed.connect(_deselect_tower)
 	App.settings_changed.connect(_on_setting_changed)
@@ -323,14 +308,16 @@ func _handle_board_tap(screen_position: Vector2) -> void:
 	var local := _board_root.to_local(screen_position)
 	var cell := grid.cell_of(local)
 	if not grid.in_bounds(cell):
-		# Tapping off the board while a tower is armed cancels the placement (the "cancel zone");
-		# an armed ability still casts where the player pointed.
+		# Tapping off the board is the "cancel zone": it disarms an armed tower first, then
+		# an armed targeted ability (it used to fall through and cast Airstrike at the edge).
 		if _build_mode != "":
 			_cancel_build()
 			return
-		if _pending_ability == "":
-			_deselect_tower()
+		if _pending_ability != "":
+			_cancel_ability()
 			return
+		_deselect_tower()
+		return
 
 	if _pending_ability != "":
 		_cast_ability(Vector2(local))
@@ -435,9 +422,8 @@ func place_tower(tower_id: String, cell: Vector2i) -> String:
 	Audio.play_sfx("build", -4.0, randf_range(0.95, 1.05))
 	_hud.set_gold(gold)
 	# Placing several towers in a row is the common case, so the mode stays armed — and the
-	# explicit cancel control stays visible for exactly as long as the mode is armed (hiding
-	# it here left the player placing paid towers on every tap with no visible way out, and
-	# made the dock jump as the cancel row appeared and vanished).
+	# cancel control stays visible for as long as the mode is armed (hiding it here left the
+	# player placing paid towers with no visible way out and made the dock jump).
 	_hud.set_selected_tower(_build_mode)
 	_hud.set_build_mode_active(_build_mode != "")
 	return ""
@@ -476,6 +462,16 @@ func _select_tower(tower: Tower) -> void:
 	_board.set_preview_tower("")
 	_hud.set_build_mode_active(false)
 	_hud.show_tower_panel(tower, gold)
+
+
+## Disarms a targeted ability without spending its cooldown (cancel zone).
+func _cancel_ability() -> void:
+	if _pending_ability == "":
+		return
+	_pending_ability = ""
+	_board.clear_ability_preview()
+	_board.clear_hover()
+	Audio.play_sfx("ui_back", -8.0)
 
 
 ## Drops an armed build without placing: the cancel button, a repeated build tap or an
@@ -578,13 +574,30 @@ func _on_upgrade() -> void:
 		_hud.toast(Loc.t(reason), Palette.DANGER)
 
 
-func _on_module(module_id: String) -> void:
-	if _selected == null:
+## Module chooser modal (ModuleMenu): picks come back here and go through `install_module`.
+func _open_module_menu() -> void:
+	if _selected == null or not is_instance_valid(_selected) or _overlay != null or _finished:
 		return
-	var reason := install_module(_selected, module_id)
-	if reason != "":
-		Audio.play_sfx("error", -8.0)
-		_hud.toast(Loc.t(reason), Palette.DANGER)
+	var menu := ModuleMenu.open(self, _selected, gold)
+	if menu == null:
+		return
+	var overlay := menu.overlay()
+	menu.module_chosen.connect(_on_module_chosen)
+	overlay.dismissed.connect(func() -> void: _clear_overlay(overlay))
+	_overlay = overlay
+
+
+func _on_module_chosen(module_id: String) -> void:
+	if _selected != null:
+		var reason := install_module(_selected, module_id)
+		if reason != "":
+			Audio.play_sfx("error", -8.0)
+			_hud.toast(Loc.t(reason), Palette.DANGER)
+
+
+func _clear_overlay(overlay: Overlay) -> void:
+	if _overlay == overlay:
+		_overlay = null
 
 
 func _on_sell() -> void:
@@ -1154,8 +1167,20 @@ func _update_tutorial(delta: float) -> void:
 
 
 func _on_setting_changed(key: String, value: Variant) -> void:
-	if key == "grid_overlay":
-		_board.set_grid_visible(bool(value))
+	match key:
+		"grid_overlay":
+			_board.set_grid_visible(bool(value))
+		"colorblind_mode":
+			# Markers are read in each `_draw()`; re-queue every layer that carries a cue so
+			# toggling the setting in the pause overlay is visible at once.
+			_board.queue_redraw()
+			for tower in _towers:
+				if is_instance_valid(tower):
+					tower.queue_redraw()
+			for enemy in _enemies:
+				if is_instance_valid(enemy):
+					enemy.queue_redraw()
+			_hud.refresh_markers()
 
 
 func _notification(what: int) -> void:

@@ -88,6 +88,76 @@ func _ready() -> void:
 	_check(not hud.is_build_mode_active(), "cancel ends the build mode")
 	_check(not hud.is_tower_panel_open(), "cancelling a build leaves the inspector closed")
 
+	# A targeted ability arms on press; tapping outside the board disarms it (the cancel zone)
+	# instead of casting at the board edge, and a tap on the board still fires it.
+	game._on_ability_pressed("airstrike")
+	_check(game._pending_ability == "airstrike", "pressing airstrike arms targeting")
+	game._handle_board_tap(Vector2(-40, -40))
+	_check(game._pending_ability == "", "an off-board tap disarms the ability")
+	_check(game.ability_ready("airstrike"), "disarming keeps airstrike off cooldown")
+	game._on_ability_pressed("airstrike")
+	game._handle_board_tap(game._board_root.to_global(game.grid.center_of(Vector2i(5, 2))))
+	_check(game._pending_ability == "" and not game.ability_ready("airstrike"),
+		"tapping on the board casts the armed ability")
+
+	# High-contrast markers (colorblind mode) are consumed live: the selected build card shows
+	# its shape cue only while the setting is on, and the toggle reacts without a reload.
+	# Start from a known-off setting: the developer's save may have it switched on.
+	App.set_setting("colorblind_mode", false)
+	await _frames(1)
+	game._on_build_selected("pulse")
+	await _frames(1)
+	var pulse_card: BuildButton = hud._build_buttons["pulse"]
+	_check(pulse_card._selected and not pulse_card._check_badge.visible,
+		"selected build card has no marker badge while the setting is off")
+	App.set_setting("colorblind_mode", true)
+	await _frames(1)
+	_check(pulse_card._check_badge.visible,
+		"toggling colorblind mode live adds the check badge to the selected build card")
+	App.set_setting("colorblind_mode", false)
+	await _frames(1)
+	_check(not pulse_card._check_badge.visible,
+		"toggling colorblind mode off removes the badge again")
+	game._cancel_build()
+
+	# Max-level modules: the inspector offers a single "Choose a module…" action that opens a
+	# modal chooser (long descriptions no longer overflow the side column). Cancel leaves the
+	# tower untouched; picking an option installs it and closes the dialog.
+	game.gold += 600
+	game._hud.set_gold(game.gold)
+	var pulse_tower := game.grid.tower_at(Vector2i(2, 1)) as Tower
+	game.select_tower_at(Vector2i(2, 1))
+	_check(game.upgrade_tower(pulse_tower) == "" and game.upgrade_tower(pulse_tower) == "",
+		"pulse upgraded to max level")
+	await _frames(2)
+	_check(hud._tower_panel._module_button.visible,
+		"max-level tower offers the choose-a-module action")
+	_check(not hud._tower_panel._upgrade_button.visible,
+		"dead max-level upgrade button is hidden in the side column")
+	game._open_module_menu()
+	await _frames(2)
+	_check(game._overlay != null, "choose-a-module opens a modal chooser")
+	var option_count := game._overlay._body.get_child_count() if game._overlay != null else 0
+	_eq(option_count, 2, "the chooser lists both modules")
+	if game._overlay != null:
+		var cancel_button := game._overlay._buttons.get_child(0) as Button
+		cancel_button.pressed.emit()
+	await _frames(2)
+	_check(game._overlay == null and pulse_tower.module == "",
+		"cancelling the chooser closes it and installs nothing")
+	game._open_module_menu()
+	await _frames(2)
+	if game._overlay != null:
+		var first_option := game._overlay._body.get_child(0) as Button
+		first_option.pressed.emit()
+	await _frames(2)
+	_check(pulse_tower.module != "" and game._overlay == null,
+		"picking a module installs it and closes the chooser")
+	_check(not hud._tower_panel._module_button.visible,
+		"the module action disappears once a module is installed")
+	game._deselect_tower()
+	await _frames(1)
+
 	# Pause is a modal overlay: Esc / Back must dismiss it (it used to be a dead key while
 	# paused, because the game screen ignores input with an overlay up and the overlay itself
 	# had no cancel handling).

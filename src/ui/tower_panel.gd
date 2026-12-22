@@ -16,7 +16,7 @@ extends PanelContainer
 signal upgrade_pressed()
 signal sell_pressed()
 signal targeting_pressed()
-signal module_pressed(module_id: String)
+signal module_menu_pressed()
 signal closed()
 
 const NARROW_MAX_WIDTH := 260.0
@@ -34,8 +34,7 @@ var _next: Label
 var _upgrade_button: Button
 var _sell_button: Button
 var _target_button: Button
-var _module_row: Container
-var _module_title: Label
+var _module_button: Button
 var _tower: Tower
 var _compact := false
 var _narrow := false
@@ -108,12 +107,9 @@ func _build_narrow() -> void:
 	for action in [_upgrade_button, _target_button, _sell_button]:
 		(action as Button).add_theme_font_size_override("font_size", action_font)
 
-	_module_title = UIKit.label("", "CaptionLabel")
-	root.add_child(_module_title)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 6)
-	root.add_child(column)
-	_module_row = column
+	# "Choose a module…" opens the modal module chooser (GameScreen._open_module_menu).
+	_module_button = _make_action("", action_height, func() -> void: module_menu_pressed.emit())
+	root.add_child(_module_button)
 
 
 func _build_wide() -> void:
@@ -169,12 +165,9 @@ func _build_wide() -> void:
 	for action in [_upgrade_button, _target_button, _sell_button]:
 		(action as Button).add_theme_font_size_override("font_size", 14 if not _compact else 15)
 
-	_module_title = UIKit.label("", "CaptionLabel")
-	right.add_child(_module_title)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	right.add_child(row)
-	_module_row = row
+	# "Choose a module…" opens the modal module chooser (GameScreen._open_module_menu).
+	_module_button = _make_action("", action_height, func() -> void: module_menu_pressed.emit())
+	right.add_child(_module_button)
 
 
 func _make_well(sprite_side: float) -> PanelContainer:
@@ -341,29 +334,19 @@ func refresh(tower: Tower, gold: int) -> void:
 	_target_button.text = "%s: %s" % [Loc.t("tower.targeting"), Loc.t(Targeting.mode_key(tower.targeting_mode))]
 	_sell_button.text = "%s  +%d" % [Loc.t("tower.sell"), tower.sell_value()]
 
-	# Modules: only offered at max level, and only once.
+	# Modules: offered once, at max level. The inspector shows one "Choose a module…" action
+	# that opens the modal chooser (GameScreen._open_module_menu): the options carry long
+	# descriptions and are a permanent, mutually exclusive decision, so they get a deliberate
+	# dialog instead of inline buttons that overflowed the side column. At max level in the
+	# narrow column the dead "Max level" button is hidden — the filled pips already say 3/3 —
+	# so the inspector (with the module action) still fits under the stat cards on a 720 px
+	# viewport in both languages.
 	var options := tower.available_modules()
-	_module_title.visible = not options.is_empty()
-	_module_row.visible = not options.is_empty()
-	for child in _module_row.get_children():
-		_module_row.remove_child(child)
-		child.queue_free()
-	if not options.is_empty():
-		_module_title.text = Loc.t("tower.choose_module").to_upper()
-		for module_id in options.keys():
-			var module_def: Dictionary = options[module_id]
-			var label := "%s · %d\n%s" % [
-				Loc.t(String(module_def.get("name_key", ""))),
-				int(module_def.get("cost", 0)),
-				Loc.t(String(module_def.get("desc_key", ""))),
-			]
-			var button := UIKit.button(label, "ChipButton",
-				func() -> void: module_pressed.emit(String(module_id)))
-			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			button.custom_minimum_size.y = 56 if not _compact else 72
-			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			button.add_theme_font_size_override("font_size", 12 if not _compact else 15)
-			_module_row.add_child(button)
+	_module_button.visible = not options.is_empty()
+	if _module_button.visible:
+		_module_button.text = "%s…" % Loc.t("tower.choose_module")
+	if _narrow:
+		_upgrade_button.visible = tower.can_upgrade()
 
 
 ## "→ Damage +5 · Rate +0.2" — the player should never have to guess what an upgrade buys.
@@ -410,6 +393,12 @@ func current_tower() -> Tower:
 	return _tower
 
 
+## Re-evaluates the high-contrast marker cues in the inspector (level pip shapes).
+func refresh_markers() -> void:
+	if _pips != null:
+		_pips.queue_redraw()
+
+
 ## Three short bars under the tower name: filled = current level. Replaces the row of star
 ## glyphs, which read as "rating" rather than "level".
 class LevelPips:
@@ -429,10 +418,27 @@ class LevelPips:
 			BAR_HEIGHT + 4.0)
 
 	func _draw() -> void:
+		var cb := bool(App.get_setting("colorblind_mode"))
 		var y := (size.y - BAR_HEIGHT) * 0.5
 		for i in range(maximum):
+			var style := Markers.pip_style(i < level, cb)
+			var x := float(i) * (bar_width + bar_gap)
 			var box := StyleBoxFlat.new()
-			box.bg_color = Palette.GOLD if i < level else Palette.SURFACE_HI
-			box.set_corner_radius_all(int(BAR_HEIGHT * 0.5))
 			box.anti_aliasing = true
-			draw_style_box(box, Rect2(float(i) * (bar_width + bar_gap), y, bar_width, BAR_HEIGHT))
+			match style:
+				Markers.STYLE_FILLED_BAR:
+					# Filled level = solid bar (taller and squared-off).
+					box.bg_color = Palette.GOLD
+					box.set_corner_radius_all(2)
+					draw_style_box(box, Rect2(x, y - 1.0, bar_width, BAR_HEIGHT + 2.0))
+				Markers.STYLE_HOLLOW_RING:
+					# Empty level = hollow ring, readable without relying on gold vs dim.
+					box.bg_color = Color(0, 0, 0, 0)
+					box.set_border_width_all(2)
+					box.border_color = Palette.with_alpha(Palette.TEXT, 0.8)
+					box.set_corner_radius_all(int(BAR_HEIGHT * 0.5) + 1)
+					draw_style_box(box, Rect2(x, y - 1.0, bar_width, BAR_HEIGHT + 2.0))
+				_:
+					box.bg_color = Palette.GOLD if i < level else Palette.SURFACE_HI
+					box.set_corner_radius_all(int(BAR_HEIGHT * 0.5))
+					draw_style_box(box, Rect2(x, y, bar_width, BAR_HEIGHT))

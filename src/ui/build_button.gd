@@ -16,6 +16,7 @@ var cost: int = 0
 var _sprite: TextureRect
 var _cost_label: Label
 var _coin: Glyph
+var _check_badge: PanelContainer
 var _compact := false
 var _selected := false
 var _affordable := true
@@ -82,6 +83,19 @@ func setup(id: String, def: Dictionary) -> void:
 	_cost_label.add_theme_font_size_override("font_size", 14 if not compact else 17)
 	price_row.add_child(_cost_label)
 	column.add_child(price_row)
+
+	# Selection badge for high-contrast markers (colorblind mode): hidden unless the card is
+	# selected while the setting is on. Pinned to the card's top-right corner.
+	_check_badge = UIKit.badge("check", Palette.GOLD, 20)
+	_check_badge.visible = false
+	_check_badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_check_badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_check_badge.grow_vertical = Control.GROW_DIRECTION_END
+	_check_badge.offset_left = -5.0
+	_check_badge.offset_right = -5.0
+	_check_badge.offset_top = 5.0
+	_check_badge.offset_bottom = 5.0
+	add_child(_check_badge)
 	_apply_style()
 
 
@@ -103,7 +117,13 @@ func set_selected(selected: bool) -> void:
 	_apply_style()
 
 
+## Re-evaluates the high-contrast marker badge (called by the HUD when the setting flips).
+func refresh_markers() -> void:
+	_apply_style()
+
+
 ## Selection = accent tinted fill + 2 px accent border (shape and colour, not colour alone).
+## With high-contrast markers on it also shows the check badge (shape cue).
 func _apply_style() -> void:
 	var fill := Palette.with_alpha(Palette.ACCENT, 0.16) if _selected else Palette.SURFACE_ALT
 	var fill_hover := Palette.with_alpha(Palette.ACCENT, 0.24) if _selected else Palette.SURFACE_HI
@@ -116,6 +136,9 @@ func _apply_style() -> void:
 	add_theme_stylebox_override("pressed", _button_box(fill_pressed, border, edge_hover))
 	add_theme_stylebox_override("disabled", _button_box(fill, border, edge))
 	add_theme_stylebox_override("focus", _button_box(Color(0, 0, 0, 0), 2, Palette.ACCENT))
+	if _check_badge != null:
+		_check_badge.visible = Markers.selected_badge_visible(_selected,
+			bool(App.get_setting("colorblind_mode")))
 
 
 func _button_box(bg: Color, border: int, border_color: Color) -> StyleBoxFlat:

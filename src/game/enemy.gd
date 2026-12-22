@@ -223,16 +223,87 @@ func _redraw_status() -> void:
 # --- Health bar ----------------------------------------------------------------------------------
 
 func _draw() -> void:
-	if not alive or hp >= max_hp:
-		return
-	var width := maxf(26.0, radius_px * 2.2)
-	var height := 4.0
-	var top := -radius_px - 12.0
-	var bar := Rect2(Vector2(-width * 0.5, top), Vector2(width, height))
-	draw_rect(bar, Color(0, 0, 0, 0.55))
-	var ratio := clampf(hp / max_hp, 0.0, 1.0)
-	var fill := Palette.DANGER if ratio < 0.35 else Palette.WARN if ratio < 0.7 else Palette.ACCENT
-	draw_rect(Rect2(bar.position, Vector2(width * ratio, height)), fill)
-	if mark_time > 0.0:
+	var cb := bool(App.get_setting("colorblind_mode"))
+	var cues := Markers.enemy_markers(def, not slow.is_empty(), not dot.is_empty(),
+		mark_time > 0.0, cb)
+	if alive and hp < max_hp:
+		_draw_health_bar(cb)
+	if cb and alive and not cues.is_empty():
+		_draw_cues(cues)
+	if alive and mark_time > 0.0 and not cb:
 		draw_arc(Vector2.ZERO, radius_px + 4.0, 0, TAU, 18,
 			Palette.with_alpha(Palette.ARC, 0.8), 2.0, true)
+
+
+## Health bar. Default: thin bar with a teal → amber → coral ramp. High-contrast markers:
+## ink outline, a single white fill and notches at the 35 % / 70 % thresholds, so remaining
+## HP is carried by length and ticks only (no red/green distinction needed).
+func _draw_health_bar(cb: bool) -> void:
+	var width := maxf(26.0, radius_px * 2.2)
+	var height := 5.0 if cb else 4.0
+	var top := -radius_px - 12.0
+	var bar := Rect2(Vector2(-width * 0.5, top), Vector2(width, height))
+	var ratio := clampf(hp / max_hp, 0.0, 1.0)
+	var style := Markers.hp_bar_style(ratio < 0.35, cb)
+	draw_rect(bar.grow(1.5 if cb else 1.0), Palette.with_alpha(Palette.BG_DEEP, 0.92 if cb else 0.55))
+	if style == Markers.STYLE_CONTRAST:
+		draw_rect(Rect2(bar.position, Vector2(width * ratio, height)), Palette.TEXT)
+		for threshold in [0.35, 0.70]:
+			var x := bar.position.x + width * float(threshold)
+			draw_line(Vector2(x, bar.position.y - 1.0), Vector2(x, bar.position.y + height + 1.0),
+				Palette.BG_DEEP, 1.5)
+		return
+	var fill := Palette.DANGER if ratio < 0.35 else Palette.WARN if ratio < 0.7 else Palette.ACCENT
+	draw_rect(Rect2(bar.position, Vector2(width * ratio, height)), fill)
+
+
+## Row of non-colour cue badges under the unit: white pictograms on ink discs. Class cues
+## come first, then live statuses (see `Markers.enemy_markers`).
+func _draw_cues(cues: Array[String]) -> void:
+	var unit := 11.0
+	var step := unit + 3.0
+	var start_x := -(float(cues.size()) * step - 3.0) * 0.5 + unit * 0.5
+	var y := radius_px + 13.0
+	for i in range(cues.size()):
+		var center := Vector2(start_x + float(i) * step, y)
+		draw_circle(center, unit * 0.68, Palette.with_alpha(Palette.BG_DEEP, 0.9))
+		draw_arc(center, unit * 0.68, 0, TAU, 18, Palette.with_alpha(Palette.TEXT, 0.55), 1.0, true)
+		_draw_cue(cues[i], center, unit)
+
+
+func _draw_cue(cue: String, c: Vector2, s: float) -> void:
+	var ink := Palette.TEXT
+	match cue:
+		Markers.AIR:
+			draw_colored_polygon(PackedVector2Array([
+				c + Vector2(-s * 0.46, s * 0.36), c + Vector2(s * 0.46, s * 0.36),
+				c + Vector2(0.0, -s * 0.44)]), ink)
+		Markers.ARMOURED:
+			draw_colored_polygon(PackedVector2Array([
+				c + Vector2(0.0, -s * 0.46), c + Vector2(s * 0.44, 0.0),
+				c + Vector2(0.0, s * 0.46), c + Vector2(-s * 0.44, 0.0)]), ink)
+		Markers.HEALER:
+			var arm := s * 0.42
+			var thick := s * 0.24
+			draw_rect(Rect2(c - Vector2(arm, thick * 0.5), Vector2(arm * 2.0, thick)), ink)
+			draw_rect(Rect2(c - Vector2(thick * 0.5, arm), Vector2(thick, arm * 2.0)), ink)
+		Markers.BOSS:
+			# Double chevron: "big / splits when killed".
+			for dy in [-0.12, 0.28]:
+				draw_polyline(PackedVector2Array([
+					c + Vector2(-s * 0.46, s * (float(dy) + 0.12)),
+					c + Vector2(0.0, -s * (0.34 - float(dy) * 0.6)),
+					c + Vector2(s * 0.46, s * (float(dy) + 0.12))]), ink, 2.0, true)
+		Markers.SLOWED:
+			Icons.draw_glyph(self, "snow", Rect2(c - Vector2(s * 0.42, s * 0.42), Vector2(s * 0.84, s * 0.84)),
+				ink, 1.5)
+		Markers.BURNING:
+			# Teardrop / flame: a narrow triangle over a half disc.
+			draw_colored_polygon(PackedVector2Array([
+				c + Vector2(0.0, -s * 0.46), c + Vector2(s * 0.30, s * 0.10),
+				c + Vector2(0.0, s * 0.42), c + Vector2(-s * 0.30, s * 0.10)]), ink)
+		Markers.MARKED:
+			Icons.draw_glyph(self, "target", Rect2(c - Vector2(s * 0.42, s * 0.42), Vector2(s * 0.84, s * 0.84)),
+				ink, 1.5)
+		_:
+			draw_circle(c, s * 0.3, ink)

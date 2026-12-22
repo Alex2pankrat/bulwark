@@ -36,7 +36,7 @@ signal ability_pressed(ability_id: String)
 signal upgrade_pressed()
 signal sell_pressed()
 signal targeting_pressed()
-signal module_pressed(module_id: String)
+signal module_menu_pressed()
 signal panel_closed()
 ## Emitted after the dock switched between side column and bottom bar, so the game screen can
 ## re-frame the board into the new free area.
@@ -50,9 +50,13 @@ const SIDE_DOCK_WIDTH := 208.0
 const SIDE_DOCK_WIDTH_COMPACT := 208.0
 ## Bottom dock, regular: stat cards 60 + separation 8 + build row 84 = 152 (+4 slack).
 const BOTTOM_DOCK_HEIGHT := 156.0
-## Bottom dock, compact: top row is the tallest of cards (70) / abilities (84) / controls;
+## Bottom dock, compact: top row is the tallest of cards (46) / abilities (80) / controls;
 ## plus separation 8 + build row 100 = 192 (+4 slack).
 const BOTTOM_DOCK_HEIGHT_COMPACT := 196.0
+## Bottom dock with the tower inspector open — top row (60 / 84) + separation 8 + the wide
+## inspector at its tallest (172 / 200) + 4 px slack.
+const BOTTOM_DOCK_INSPECTOR := 244.0
+const BOTTOM_DOCK_INSPECTOR_COMPACT := 296.0
 const CHIP_HEIGHT := 52.0
 ## Compact cards are single-line telemetry rows (tile · value · caption) at 46 px, which keeps
 ## the phone side column short enough to fit the tower inspector under them.
@@ -195,7 +199,7 @@ func _build_widgets() -> void:
 	_tower_panel.upgrade_pressed.connect(func() -> void: upgrade_pressed.emit())
 	_tower_panel.sell_pressed.connect(func() -> void: sell_pressed.emit())
 	_tower_panel.targeting_pressed.connect(func() -> void: targeting_pressed.emit())
-	_tower_panel.module_pressed.connect(func(id: String) -> void: module_pressed.emit(id))
+	_tower_panel.module_menu_pressed.connect(func() -> void: module_menu_pressed.emit())
 	_tower_panel.closed.connect(func() -> void: panel_closed.emit())
 
 
@@ -325,15 +329,14 @@ func side_reserve() -> float:
 	return (SIDE_DOCK_WIDTH_COMPACT if _compact else SIDE_DOCK_WIDTH) + EDGE
 
 
-## Height the bottom dock needs right now. With the tower inspector open the dock is as tall
-## as the top row plus the inspector itself (measured, not guessed), so the game screen frames
-## the board into exactly the space that is left; idle it is the constant reservation.
+## Height the bottom dock reserves while the tower inspector is open: top row + gap +
+## the wide inspector at its tallest (two columns, actions + "Choose a module…"). Constants,
+## not a live measurement of the panel: measuring a wrapping container mid-sort returned a
+## transiently huge height once and the dock swallowed the whole screen (board hidden).
+## Idle it is the regular constant reservation.
 func _bottom_dock_height() -> float:
 	if not _side_mode and _inspector_reserve:
-		var top := _top_row.get_combined_minimum_size().y
-		var slot := maxf(_tower_panel.get_combined_minimum_size().y, 0.0)
-		return maxf(BOTTOM_DOCK_HEIGHT_COMPACT if _compact else BOTTOM_DOCK_HEIGHT,
-			top + 8.0 + slot + 4.0)
+		return BOTTOM_DOCK_INSPECTOR_COMPACT if _compact else BOTTOM_DOCK_INSPECTOR
 	return BOTTOM_DOCK_HEIGHT_COMPACT if _compact else BOTTOM_DOCK_HEIGHT
 
 
@@ -716,17 +719,8 @@ func hide_tower_panel() -> void:
 
 func update_tower_panel(tower: Tower, gold: int) -> void:
 	_last_gold = gold
-	if not _tower_panel.visible:
-		return
-	var before := _tower_panel.get_combined_minimum_size().y
-	_tower_panel.refresh(tower, gold)
-	# In the bottom dock the inspector's height IS the dock reservation, and a refresh can add
-	# or remove rows (e.g. module offers at max level), so re-fit when the height changed.
-	if not _side_mode and _inspector_reserve \
-			and absf(_tower_panel.get_combined_minimum_size().y - before) > 0.5:
-		_apply_margins()
-		_relayout_floats()
-		dock_changed.emit()
+	if _tower_panel.visible:
+		_tower_panel.refresh(tower, gold)
 
 
 func update_abilities(abilities: Abilities) -> void:
@@ -734,6 +728,16 @@ func update_abilities(abilities: Abilities) -> void:
 		var button: AbilityButton = _ability_buttons[id]
 		button.update_cooldown(abilities.cooldown_fraction(String(id)),
 			abilities.cooldown_left(String(id)))
+
+
+## Re-evaluates the high-contrast marker cues (colorblind mode) on every HUD widget that
+## carries one: build-card check badges and inspector level pips. Called by GameScreen when
+## `colorblind_mode` changes, so the toggle is live.
+func refresh_markers() -> void:
+	for id in _build_buttons.keys():
+		(_build_buttons[id] as BuildButton).refresh_markers()
+	if _tower_panel != null:
+		_tower_panel.refresh_markers()
 
 
 func is_tower_panel_open() -> bool:

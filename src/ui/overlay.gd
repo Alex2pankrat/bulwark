@@ -149,6 +149,14 @@ func add_custom(control: Control) -> void:
 	_fit_to_viewport.call_deferred()
 
 
+## Adds an interactive row to the dialog body (e.g. a module choice) without widening the
+## card the way `add_custom` does for embedded panels.
+func add_option(control: Control) -> void:
+	_body.add_child(control)
+	control.resized.connect(_fit_to_viewport)
+	_fit_to_viewport.call_deferred()
+
+
 func add_button(text: String, variation: String, callback: Callable) -> Button:
 	var button := UIKit.button(text, variation, func() -> void:
 		Audio.play_sfx("ui_click", -4.0)
