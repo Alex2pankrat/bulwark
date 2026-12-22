@@ -31,7 +31,7 @@ makes a modern tower defense work is here, and nothing that does not.
 | **Platforms** | Android (phone/tablet, landscape), Windows, Linux, and Web |
 | **Engine** | Godot 4.7 (GDScript, Compatibility renderer — one rendering path on every target) |
 | **Code** | ~5,000 lines of typed GDScript + JSON content, no plugins or addons |
-| **Tests** | 173 unit assertions, a level smoke test, and an autoplay balance harness |
+| **Tests** | 225 unit assertions, a level smoke test, UI screen tests, and an autoplay balance harness |
 | **Licence** | Code MIT · Art, SFX CC0 (Kenney) · Font OFL (Inter) · Music generated (CC0) |
 
 ## Features
@@ -147,7 +147,7 @@ are read from environment variables (see `.github/workflows/ci.yml`).
 ## Tests
 
 ```bash
-# 167 assertions over the engine-free core: pathing, placement, targeting, damage,
+# 225 assertions over the engine-free core: pathing, placement, targeting, damage,
 # economy curves, wave plans, localisation completeness, save/load + migration.
 godot --headless --path . res://tests/test_core.tscn
 

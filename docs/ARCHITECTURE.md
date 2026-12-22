@@ -7,7 +7,7 @@
 Every gameplay rule — pathing, placement, targeting, damage, economy, wave composition,
 persistence, localisation — is a plain `RefCounted` or `static` class that operates on
 dictionaries and vectors. Nodes exist only to *draw* those results and to relay input. This
-single constraint buys the entire test strategy: 167 assertions run headlessly in ~200 ms, no
+single constraint buys the entire test strategy: 225 assertions run headlessly in ~200 ms, no
 scene has to be booted, and a balance change can be validated before it is ever rendered.
 
 The second rule is that **content lives in `data/`, not in code.** A tower, an enemy or a wave
@@ -16,7 +16,7 @@ is a JSON entry; adding one is a data change plus two localisation strings.
 ## Layers
 
 ```
-                 scenes/*.tscn           (5 thin scenes: they only .instantiate a script)
+                 scenes/*.tscn           (6 thin scenes: they only .instantiate a script)
                        │
 ┌──────────────────────┴───────────────────────────────────────────────────────┐
 │ src/ui        screens & widgets — Theme, layout, input, no game rules        │
@@ -57,21 +57,24 @@ API of `GameScreen` and reacts to signals.
 | `core/l10n.gd` | 305 | EN string table (the `.po` msgid source) + `Translation`-backed `tf()`/`translate()` |
 | `core/achievements.gd` | 165 | Defined achievements + passive snapshot evaluator; unlocks persisted in the save |
 | `core/perf_overlay.gd` | 95 | Optional debug CanvasLayer: live FPS, frame time, draw calls and objects |
-| `game/game_screen.gd` | 1109 | The level controller: wires everything, owns the public API the tests drive, drives onboarding |
+| `game/game_screen.gd` | 1170 | The level controller: wires everything, owns the public API the tests drive, drives onboarding |
 | `game/tutorial.gd` | 95 | First-run onboarding stepper: context-driven tips with per-step completion conditions |
 | `game/enemy.gd` | 230 | Movement along the path, status effects, menders, splitting, leak handling |
 | `game/tower.gd` | 177 | Cooldown, targeting query, fire → projectile/beam/chain, aura application |
 | `game/projectile.gd` | ~110 | Homing or ballistic travel, impact, splash and chain resolution |
-| `game/board.gd` | 200 | Draws terrain/path/grid procedurally, maps screen ⇄ cell, decorations |
+| `game/board.gd` | 231 | Draws terrain/path/grid procedurally (grout-seam tiles, slate road, spawn/goal gates), maps screen ⇄ cell, decorations |
 | `game/wave_director.gd` | 140 | Countdown, early call, spawn scheduling, wave completion detection |
 | `game/abilities.gd` | 104 | Airstrike + overclock: targeting cursor, cooldown timers, effects |
 | `game/fx.gd` | 180 | **One node** for all transient effects, drawn in a single pass, no per-hit node churn |
-| `ui/theme_factory.gd` | 205 | Builds the whole visual identity as a `Theme` in code (cached, invalidated on exit) |
-| `ui/ui_kit.gd` | 256 | Shared builders: cards, chips, buttons, stat rows, plus the adaptive-layout primitives (compact detection, viewport aspect, safe-area insets) |
-| `ui/hud.gd` | 615 | Docked in-level HUD (side column on wide viewports, bottom bar on squarer ones), floating status card, wave preview, speed and pause |
-| `ui/tower_panel.gd` | 264 | Inspect/upgrade/module/sell panel in two shapes (wide bottom-dock card, narrow side-dock stack), shows the *next* level's delta before purchase |
+| `ui/theme_factory.gd` | 295 | Builds the whole visual identity as a `Theme` in code (cached, invalidated on exit): ink surfaces, bordered control styles, card/HUD/modal panels, tracked caption labels |
+| `ui/ui_kit.gd` | 316 | Shared builders: cards, chips, buttons, stat rows, icon badges and stat pills, plus the adaptive-layout primitives (compact detection, viewport aspect, safe-area insets) |
+| `ui/hud.gd` | 769 | Docked in-level HUD (side column on wide viewports, bottom bar on squarer ones), labelled stat cards, floating status card, wave preview, speed and pause; the side column scrolls only when a max-level inspector offers modules, the bottom dock measures the open inspector |
+| `ui/tower_panel.gd` | 438 | Inspector (DPS + caption, level bars, stats, *next* level delta, upgrade / priority / sell, modules) in two shapes: narrow side-column stack and wide two-column bottom-dock card |
 | `ui/tutorial_banner.gd` | 80 | Dismissible onboarding tip card shown above the board during the first run |
-| `ui/achievements_screen.gd` | 90 | Achievements gallery: progress header + one card per achievement (locked/unlocked) |
+| `ui/achievements_screen.gd` | 90 | Achievements gallery: progress pill + a flowing card grid (locked/unlocked) |
+| `ui/menu_motif.gd` | 161 | Code-drawn title-screen key art (winding lane, tower emplacements, range rings, contacts); freezes under `reduce_motion` |
+| `ui/menu_backdrop.gd` | 67 | Layered menu backdrop: ink gradient, accent glow, drifting dot grid, orbit rings |
+| `core/palette.gd` | 96 | Colour tokens (ink surfaces, teal/gold/coral accents, board terrain) and WCAG luminance/contrast helpers |
 
 ## The level lifecycle
 
@@ -135,6 +138,12 @@ when the player returns after meeting them.
 
 ## Rendering and platform notes
 
+- **Visual system** (milestone 1 refresh): cool ink surfaces (`BG < SURFACE < SURFACE_ALT < SURFACE_HI`)
+  separated by 1 px `LINE` borders instead of heavy fills; one teal interaction accent (`#2dd4bf`),
+  gold for currency/stars and coral for danger; Inter weights 500–800 with tracked `CaptionLabel` /
+  `EyebrowLabel` styles. Every screen is still built from the one code-defined `Theme`; title-screen
+  key art (`MenuMotif`), the menu backdrop and the board are drawn procedurally from the palette,
+  so the refresh added no binary assets.
 - **Compatibility (GLES3) renderer** on every target: one shader/feature set to verify, and it
   is the renderer that behaves best on cheap Android GPUs. No 2D MSAA (mobile), no post FX.
 - Reference resolution **1280×720**, stretch `canvas_items` + `expand`: the base viewport grows
@@ -160,11 +169,13 @@ Every UI decision below is tied to a measurable constraint, not to taste:
 |---|---|---|
 | Touch target floor | 44 px (48 px compact controls) | Apple HIG 44pt / Material 48dp ≈ 9 mm fingertip; WCAG 2.2 AA target size |
 | Compact mode | mobile screens with < 8" diagonal (by DPI), else window < 900×560 | phone-class devices get enlarged rows; tablets keep the desktop layout |
-| HUD dock | side column when viewport aspect ≥ 1.4, bottom bar below | on 16:9+ height is the scarce dimension, so a ~212 px column costs the board less than a ~150 px bottom bar; on 4:3 tablets the trade-off flips (a side column would eat 20% of the width) |
-| Board framing | computed from `HUD.side_reserve()`/`bottom_reserve()` + safe-area insets | the board is never covered by persistent controls; on 1280×720 it renders at ~1.10× of design size (the old fixed 78+172 px margins squeezed it to ~0.73×) |
+| HUD dock | side column when viewport aspect ≥ 1.4, bottom bar below | on 16:9+ height is the scarce dimension, so a 208 px column costs the board less than a ~152 px bottom bar; on 4:3 tablets the trade-off flips (a side column would eat 20% of the width) |
+| Board framing | computed from `HUD.side_reserve()`/`bottom_reserve()` + safe-area insets | the board is never covered by persistent controls; on 1280×720 it renders at ~1.10× of design size (the old fixed 78+172 px margins squeezed it to ~0.73×). The bottom dock measures the open tower inspector instead of guessing, and re-frames via `dock_changed` |
 | Settings columns | two when panel ≥ 700 px wide, or ≥ 620 px on landscape-shaped viewports | a landscape phone is ~360 base px tall; one column means the whole screen is scrollbar |
 | Overlay cards | scroll inside the viewport; buttons in a flow container | the results card (stars + rows + buttons) does not fit a 360 px landscape viewport without a scroll cap, and three buttons overflow a narrow card |
-| Text contrast | `TEXT_DIM` ≥ 4.5:1 on surfaces | WCAG 2.1 AA (1.4.3) for the 13 px captions that use it |
+| Text contrast | every text token (TEXT, TEXT_MUTED, TEXT_DIM, ACCENT, GOLD, DANGER) ≥ 4.5:1 on every surface including SURFACE_ALT and SURFACE_HI; filled accent/coral buttons use ON_ACCENT (≥ 7:1) | WCAG 2.1 AA (1.4.3) for all captions, including the 12–13 px tracked HUD captions |
+| Touch controls | buttons ≥ 44 px (48–58 compact); tower-inspector close 44/48, tutorial skip 44/48, ToggleSwitch hit area 44/48 | Apple HIG 44 pt / Material 48 dp; the old 34 px tutorial skip and 40 px inspector close were below the floor |
+| Side column overflow | scrolls vertically only when content is taller than the dock (max-level inspector with module offers) | the inspector fits under the stat cards at 720 px viewport height in both EN and RU without scrolling |
 | Safe area | applied by `Screen` *and* by the in-game HUD/board | the game scene is not a `Screen`; without its own insets, notch and gesture bar overlap HUD chips |
 
 
@@ -172,8 +183,8 @@ Every UI decision below is tied to a measurable constraint, not to taste:
 
 | Harness | What it protects |
 |---|---|
-| `tests/test_core.tscn` | Rules: pathing carry-over, placement reasons, targeting order, damage maths, economy monotonicity, JSON/l10n parity (every key referenced actually exists in both languages), save round-trip + migration, **save export/import**, **achievement unlock logic** |
-| `tests/smoke_level.tscn` | Wiring: the real level scene boots, towers can be placed on legal cells and are refused on illegal ones *with the right reason key*, selection works, 40 s of simulation runs without errors |
+| `tests/test_core.tscn` | Rules: pathing carry-over, placement reasons, targeting order, damage maths, economy monotonicity, JSON/l10n parity (every key referenced actually exists in both languages), save round-trip + migration, **save export/import**, **achievement unlock logic**, boolean-setting sanitising, App profile import/reset clearing and rebuilding the in-memory achievement set (the developer's profile is restored afterwards) |
+| `tests/smoke_level.tscn` | Wiring: the real level scene boots, towers can be placed on legal cells and are refused on illegal ones *with the right reason key*, selecting a tower opens the inspector (and hides the build bar, closing restores it), build mode stays armed with a visible cancel control after placing, prep countdown ticks keep the boss warning, Esc dismisses the pause modal, 80 s of simulation runs without errors |
 | `tests/autoplay.tscn` | Balance: a scripted competent player must clear all three missions on Normal, and survive to the endgame on Hard. Runs at a fixed timestep so numbers are comparable across commits |
 
 The screenshots in `docs/screenshots/` are produced by `tools/screenshot.tscn` under

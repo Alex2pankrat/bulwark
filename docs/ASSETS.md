@@ -66,6 +66,11 @@ Sprites are used unmodified at runtime (scaled by code); the terrain, path and g
 **drawn procedurally** by `src/game/board.gd` with the palette in `src/core/palette.gd`, so no
 tileset image is needed and the look stays consistent at any resolution.
 
+The title-screen key art (`src/ui/menu_motif.gd`: winding lane, tower emplacements, range
+rings, contacts), the menu backdrop (`src/ui/menu_backdrop.gd`) and every icon
+(`src/ui/icons.gd`) are drawn procedurally from the same palette too. The visual refresh
+milestone 1 therefore ships **no new bitmaps, fonts or audio** — only code.
+
 ## Audio — Kenney, CC0 1.0
 
 All tracks and effects come from Kenney packs; each pack's licence ships in `assets/audio/`.
