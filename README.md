@@ -31,9 +31,29 @@ makes a modern tower defense work is here, and nothing that does not.
 |---|---|
 | **Platforms** | Android (phone/tablet, landscape), Windows, Linux, and Web |
 | **Engine** | Godot 4.7 (GDScript, Compatibility renderer — one rendering path on every target) |
-| **Code** | ~9,500 lines of typed GDScript (`src/`, 9,549 at this commit) + JSON content, no plugins or addons |
+| **Code** | ~9,600 lines of typed GDScript (`src/`, 9,640 at this commit) + JSON content, no plugins or addons |
 | **Tests** | 268 unit assertions, a level smoke test, UI screen tests, and a deterministic autoplay balance harness (3 difficulties) |
 | **Licence** | Code MIT · Art, SFX CC0 (Kenney) · Font OFL (Inter) · Music generated (CC0) |
+
+## What's new in 1.2.0
+
+- **Visual refresh** — ink surfaces with hairline borders, a real typographic scale, code-drawn
+  title-screen key art, a labelled HUD, a proper tower inspector and a refined board.
+- **High-contrast markers** (`colorblind_mode`, "High-contrast markers") — non-colour cues for
+  enemy classes and statuses, notched health bars, bracket selection, ✓/✕ placement hover and a
+  check badge on the selected build card; toggles live in the pause menu.
+- **Fixes** — results, pause and module dialogs always sit on top (own `CanvasLayer`; battle FX
+  and projectiles are cleared when a level ends), tapping off the board disarms an armed ability,
+  the max-level module choice is a modal, mission select is a 4×2 grid plus an Endless banner, the
+  tower inspector actually opens, Esc closes pause, "reset progress" clears achievements.
+- **Simulation** — tower cooldowns carry the frame overshoot, so the average fire rate matches
+  the data value at any frame rate.
+- **Tests & CI** — deterministic autoplay gate (clear every campaign mission + Endless wave 10
+  on Easy/Normal; 12 waves on Hard; TIMEOUT fails), 268 unit assertions, and a Windows installer
+  job that extracts archives without `unzip`.
+- **English screenshots** re-captured with the official isolated-profile tool.
+
+See [CHANGELOG.md](CHANGELOG.md) for the detailed list.
 
 ## Features
 
@@ -79,7 +99,7 @@ Waves are data-driven and telegraphed: the next composition is always visible be
 
 ```bash
 # build (see "Build from source" below), then:
-adb install -r release/bulwark-1.0.0-android.apk
+adb install -r release/bulwark-1.2.0-android.apk
 ```
 
 Or copy the APK to the phone and open it (you will need to allow installs from unknown

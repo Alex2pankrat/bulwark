@@ -8,6 +8,10 @@ set -euo pipefail
 GODOT="${GODOT:-godot}"
 TARGET="${1:-all}"
 cd "$(dirname "$0")/.."
+# The project version is the single source of truth for artifact names (project.godot
+# config/version, kept in sync with export_presets.cfg by tools/check_version.py).
+VERSION="$(grep -m1 '^config/version=' project.godot | cut -d'"' -f2)"
+test -n "$VERSION"
 
 mkdir -p build/{linux,windows,web,android} release
 
@@ -37,8 +41,8 @@ if [[ "$TARGET" == all || "$TARGET" == web ]]; then
 fi
 if [[ "$TARGET" == all || "$TARGET" == android ]]; then
   build Android build/android/bulwark.apk
-  cp build/android/bulwark.apk release/bulwark-1.0.0-android.apk
-  echo "   signed APK copied to release/bulwark-1.0.0-android.apk"
+  cp build/android/bulwark.apk "release/bulwark-${VERSION}-android.apk"
+  echo "   signed APK copied to release/bulwark-${VERSION}-android.apk"
 fi
 
 echo "done"
